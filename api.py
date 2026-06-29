@@ -13,7 +13,7 @@ initialize_db()
 
 @app.route("/health", methods=["GET"])
 def health():
-    return jsonify({"status": "ok", "message": "Financial Agent API running"})
+    return jsonify({"status": "ok", "message": "Scorpius AI API running"})
 
 
 @app.route("/analyze", methods=["POST"])
@@ -57,7 +57,7 @@ def analyze():
         return jsonify({"success": False, "error": str(e)}), 400
     except Exception as e:
         logger.error(f"API error: {e}")
-        return jsonify({"success": False, "error": "Analysis failed"}), 500
+        return jsonify({"success": False, "error": "Analysis failed. Please try again."}), 500
 
 
 @app.route("/options", methods=["POST"])
@@ -69,7 +69,12 @@ def options():
     try:
         data = request.get_json()
         ticker = validate_ticker(data.get("ticker", ""))
-        strike = float(data.get("strike"))
+
+        strike_raw = data.get("strike")
+        if not strike_raw:
+            return jsonify({"success": False, "error": "Strike price is required"}), 400
+        strike = float(strike_raw)
+
         days = int(data.get("days"))
         direction = data.get("direction", "put").lower()
 
@@ -85,7 +90,6 @@ def options():
         result = run_options_agent(ticker, strike, days, direction, other_agents=results)
 
         raw = result["raw_data"]
-
         save_options_brief(ticker, result, raw)
 
         return jsonify({
@@ -107,7 +111,8 @@ def options():
                 "bottom_line": result["bottom_line"],
                 "signal_breakdown": result["signal_breakdown"],
                 "time_decay_note": result["time_decay_note"],
-                "key_conflict": result["key_conflict"]
+                "key_conflict": result["key_conflict"],
+                "alternatives": result.get("alternatives", [])
             },
             "agent_scores": {
                 "sentiment": results["sentiment"]["sentiment_score"],
@@ -122,7 +127,7 @@ def options():
         return jsonify({"success": False, "error": str(e)}), 400
     except Exception as e:
         logger.error(f"API error: {e}")
-        return jsonify({"success": False, "error": "Options analysis failed"}), 500
+        return jsonify({"success": False, "error": "Options analysis failed. Please try again."}), 500
 
 
 @app.route("/history", methods=["GET"])
@@ -169,7 +174,7 @@ def history():
 
 if __name__ == "__main__":
     print("\n" + "="*50)
-    print("  Financial Agent API")
+    print("  Scorpius AI — Financial Research API")
     print("  Running on http://localhost:5000")
     print("="*50 + "\n")
     app.run(debug=True, port=5000)

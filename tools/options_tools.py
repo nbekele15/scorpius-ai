@@ -45,12 +45,10 @@ def fetch_implied_volatility(stock, ticker: str) -> float:
         if not expirations:
             return None
 
-        # Use nearest expiration
         chain = stock.option_chain(expirations[0])
         calls = chain.calls
         puts = chain.puts
 
-        # Get ATM implied volatility
         if not calls.empty and "impliedVolatility" in calls.columns:
             iv = calls["impliedVolatility"].median()
             if iv and iv > 0:
@@ -71,13 +69,11 @@ def fetch_current_price(stock, df) -> float:
     """
     Tries multiple methods to get current price.
     """
-    # Method 1: from history
     if not df.empty:
         price = df["Close"].iloc[-1]
         if price and price > 0:
             return round(float(price), 2)
 
-    # Method 2: from fast_info
     try:
         price = stock.fast_info.get("last_price")
         if price and price > 0:
@@ -85,7 +81,6 @@ def fetch_current_price(stock, df) -> float:
     except:
         pass
 
-    # Method 3: from info dict
     try:
         info = stock.info
         for key in ["currentPrice", "regularMarketPrice", "previousClose", "navPrice"]:
@@ -102,32 +97,23 @@ def fetch_current_price(stock, df) -> float:
 def get_options_context(ticker: str, strike: float, days_to_exp: int, direction: str) -> dict:
     """
     Calculates historical probability and context for an options trade.
-    Uses layered data sources to always return useful analysis.
+    Always returns something useful even with limited data.
     """
     limiter.check()
     logger.info(f"Calculating options context for {ticker} ${strike} {direction} {days_to_exp}d")
 
     stock = yf.Ticker(ticker)
-
-    # Get best available price history
     df, period_used, data_quality = fetch_best_history(stock, ticker)
-
-    # Get current price
     current_price = fetch_current_price(stock, df)
-
-    # Get implied volatility from options chain
     implied_vol = fetch_implied_volatility(stock, ticker)
 
-    # If we still have no price, use strike as reference
     if not current_price or current_price == 0:
         current_price = strike
         logger.warning(f"No price data for {ticker}, using strike as reference")
 
-    # Required move
     required_move = round(strike - current_price, 2)
     required_move_pct = round((required_move / current_price) * 100, 2) if current_price else 0
 
-    # Historical probability from price data
     hit_count = 0
     total_windows = 0
     avg_move = 0.0
@@ -160,7 +146,6 @@ def get_options_context(ticker: str, strike: float, days_to_exp: int, direction:
             avg_move = round(np.mean(all_moves), 2)
             max_move = round(np.max(all_moves), 2)
 
-    # Volatility calculations
     vol_30d = 0.0
     vol_90d = 0.0
     expected_move_pct = 0.0
@@ -181,7 +166,6 @@ def get_options_context(ticker: str, strike: float, days_to_exp: int, direction:
         daily_vol = returns.std() if len(returns) > 0 else 0
         expected_move_pct = round(daily_vol * np.sqrt(days_to_exp) * 100, 2)
 
-    # Use implied vol as fallback if no historical vol
     if vol_30d == 0 and implied_vol:
         vol_30d = implied_vol
         vol_90d = implied_vol
@@ -189,7 +173,6 @@ def get_options_context(ticker: str, strike: float, days_to_exp: int, direction:
         expected_move_pct = round(daily_iv * np.sqrt(days_to_exp) * 100, 2)
         logger.info(f"Using implied volatility ({implied_vol}%) as fallback for {ticker}")
 
-    # Data quality assessment
     if total_windows >= 200:
         data_confidence = "High — full year of data"
     elif total_windows >= 60:
@@ -225,3 +208,129 @@ def get_options_context(ticker: str, strike: float, days_to_exp: int, direction:
 
     logger.info(f"Options context complete for {ticker}: {data_confidence}, prob={historical_probability}%")
     return result
+
+
+def get_alternative_scenarios(ticker: str, strike: float, days_to_exp: int, direction: str) -> list:
+    """
+    Tests nearby strikes and expiration dates to find better setups.
+    Returns ranked alternatives with historical probability and edge ratio.
+    Pure research — shows what the data says about similar contracts.
+    """
+    logger.info(f"Generating alternative scenarios for {ticker} ${strike} {direction} {days_to_exp}d")
+
+    stock = yf.Ticker(ticker)
+    df, _, _ = fetch_best_history(stock, ticker)
+
+    if df.empty or len(df) < 30:
+        return []
+
+    current_price = fetch_current_price(stock, df)
+    if not current_price:
+        return []
+
+    returns = df["Close"].pct_change().dropna()
+    daily_vol = returns.std()
+
+    alternative_strikes = []
+    if direction.lower() == "put":
+        for pct in [-1.5, -3.0, -5.0, -7.5, -10.0]:
+            alt_strike = round(current_price * (1 + pct / 100), 2)
+            if alt_strike != strike and alt_strike > 0:
+                alternative_strikes.append(alt_strike)
+    else:
+        for pct in [1.5, 3.0, 5.0, 7.5, 10.0]:
+            alt_strike = round(current_price * (1 + pct / 100), 2)
+            if alt_strike != strike and alt_strike > 0:
+                alternative_strikes.append(alt_strike)
+
+    alternative_days = [d for d in [7, 14, 21, 30] if d != days_to_exp]
+
+    scenarios = []
+
+    for alt_strike in alternative_strikes:
+        required_move = alt_strike - current_price
+        required_move_pct = round((required_move / current_price) * 100, 2)
+
+        hit_count = 0
+        total_windows = 0
+        closes = df["Close"]
+
+        for i in range(len(closes) - days_to_exp):
+            if i + days_to_exp >= len(closes):
+                break
+            start = closes.iloc[i]
+            end = closes.iloc[i + days_to_exp]
+            if start == 0:
+                continue
+            move_pct = ((end - start) / start) * 100
+            total_windows += 1
+            if direction.lower() == "put":
+                if move_pct <= required_move_pct:
+                    hit_count += 1
+            else:
+                if move_pct >= required_move_pct:
+                    hit_count += 1
+
+        if total_windows == 0:
+            continue
+
+        hist_prob = round((hit_count / total_windows) * 100, 1)
+        expected_move = round(daily_vol * np.sqrt(days_to_exp) * 100, 2)
+        edge_ratio = round(expected_move / abs(required_move_pct), 2) if required_move_pct != 0 else 0
+        edge_rating = "Strong" if edge_ratio >= 2.0 else "Moderate" if edge_ratio >= 1.0 else "Weak"
+
+        scenarios.append({
+            "strike": alt_strike,
+            "days": days_to_exp,
+            "required_move_pct": required_move_pct,
+            "historical_probability": hist_prob,
+            "edge_ratio": edge_ratio,
+            "edge_rating": edge_rating,
+            "type": "strike"
+        })
+
+    best_strike = alternative_strikes[1] if len(alternative_strikes) > 1 else strike
+    for alt_days in alternative_days[:2]:
+        required_move = best_strike - current_price
+        required_move_pct = round((required_move / current_price) * 100, 2)
+
+        hit_count = 0
+        total_windows = 0
+        closes = df["Close"]
+
+        for i in range(len(closes) - alt_days):
+            if i + alt_days >= len(closes):
+                break
+            start = closes.iloc[i]
+            end = closes.iloc[i + alt_days]
+            if start == 0:
+                continue
+            move_pct = ((end - start) / start) * 100
+            total_windows += 1
+            if direction.lower() == "put":
+                if move_pct <= required_move_pct:
+                    hit_count += 1
+            else:
+                if move_pct >= required_move_pct:
+                    hit_count += 1
+
+        if total_windows == 0:
+            continue
+
+        hist_prob = round((hit_count / total_windows) * 100, 1)
+        expected_move = round(daily_vol * np.sqrt(alt_days) * 100, 2)
+        edge_ratio = round(expected_move / abs(required_move_pct), 2) if required_move_pct != 0 else 0
+        edge_rating = "Strong" if edge_ratio >= 2.0 else "Moderate" if edge_ratio >= 1.0 else "Weak"
+
+        scenarios.append({
+            "strike": best_strike,
+            "days": alt_days,
+            "required_move_pct": required_move_pct,
+            "historical_probability": hist_prob,
+            "edge_ratio": edge_ratio,
+            "edge_rating": edge_rating,
+            "type": "expiry"
+        })
+
+    scenarios.sort(key=lambda x: (x["historical_probability"], x["edge_ratio"]), reverse=True)
+    return scenarios[:3]
