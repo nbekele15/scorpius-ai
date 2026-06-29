@@ -1,0 +1,4 @@
+anthropic
+yfinance
+pydantic
+python-dotenv

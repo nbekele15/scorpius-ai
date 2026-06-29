@@ -1,0 +1,175 @@
+from flask import Flask, request, jsonify
+from flask_cors import CORS
+from database.db import initialize_db, save_options_brief
+from utils.input_validator import validate_ticker
+from utils.logger import get_logger
+
+app = Flask(__name__)
+CORS(app)
+logger = get_logger(__name__)
+
+initialize_db()
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({"status": "ok", "message": "Financial Agent API running"})
+
+
+@app.route("/analyze", methods=["POST"])
+def analyze():
+    """
+    Full research brief endpoint.
+    Body: { "ticker": "AAPL" }
+    """
+    try:
+        data = request.get_json()
+        ticker = validate_ticker(data.get("ticker", ""))
+
+        logger.info(f"API: full analysis requested for {ticker}")
+
+        from orchestrator import run_full_analysis
+        from agents.report_agent import run_report_agent
+
+        results = run_full_analysis(ticker)
+        report = run_report_agent(results)
+
+        return jsonify({
+            "success": True,
+            "ticker": ticker,
+            "elapsed_seconds": results["elapsed_seconds"],
+            "report": {
+                "executive_summary": report["executive_summary"],
+                "key_findings": report["key_findings"],
+                "areas_of_concern": report["areas_of_concern"],
+                "macro_context": report["macro_context"],
+                "disclaimer": report["disclaimer"]
+            },
+            "agent_scores": {
+                "sentiment": results["sentiment"]["sentiment_score"],
+                "technical": results["technical"]["technical_rating"],
+                "macro": results["macro"]["macro_environment"],
+                "risk": results["risk"]["risk_rating"]
+            }
+        })
+
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"API error: {e}")
+        return jsonify({"success": False, "error": "Analysis failed"}), 500
+
+
+@app.route("/options", methods=["POST"])
+def options():
+    """
+    Options context endpoint.
+    Body: { "ticker": "AAPL", "strike": 265, "days": 11, "direction": "put" }
+    """
+    try:
+        data = request.get_json()
+        ticker = validate_ticker(data.get("ticker", ""))
+        strike = float(data.get("strike"))
+        days = int(data.get("days"))
+        direction = data.get("direction", "put").lower()
+
+        if direction not in ["put", "call"]:
+            return jsonify({"success": False, "error": "Direction must be put or call"}), 400
+
+        logger.info(f"API: options context requested for {ticker} ${strike} {direction} {days}d")
+
+        from orchestrator import run_full_analysis
+        from agents.options_context_agent import run_options_agent
+
+        results = run_full_analysis(ticker)
+        result = run_options_agent(ticker, strike, days, direction, other_agents=results)
+
+        raw = result["raw_data"]
+
+        save_options_brief(ticker, result, raw)
+
+        return jsonify({
+            "success": True,
+            "ticker": ticker,
+            "contract": {
+                "strike": raw["strike"],
+                "direction": raw["direction"],
+                "days_to_exp": raw["days_to_exp"],
+                "current_price": raw["current_price"],
+                "required_move_pct": raw["required_move_pct"],
+                "expected_move_pct": raw["expected_move_pct"]
+            },
+            "analysis": {
+                "signal_score": result["signal_score"],
+                "historical_probability": result["historical_probability"],
+                "edge_ratio": result["edge_ratio"],
+                "edge_rating": result["edge_rating"],
+                "bottom_line": result["bottom_line"],
+                "signal_breakdown": result["signal_breakdown"],
+                "time_decay_note": result["time_decay_note"],
+                "key_conflict": result["key_conflict"]
+            },
+            "agent_scores": {
+                "sentiment": results["sentiment"]["sentiment_score"],
+                "technical": results["technical"]["technical_rating"],
+                "macro": results["macro"]["macro_environment"],
+                "risk": results["risk"]["risk_rating"]
+            },
+            "disclaimer": result["disclaimer"]
+        })
+
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"API error: {e}")
+        return jsonify({"success": False, "error": "Options analysis failed"}), 500
+
+
+@app.route("/history", methods=["GET"])
+def history():
+    """
+    Returns recent analyses from the database.
+    Optional query param: ?ticker=AAPL
+    """
+    try:
+        from database.db import get_recent_analyses, get_recent_options_briefs
+
+        ticker = request.args.get("ticker", None)
+        analyses = get_recent_analyses(ticker=ticker, limit=10)
+        options = get_recent_options_briefs(ticker=ticker, limit=10)
+
+        return jsonify({
+            "success": True,
+            "analyses": [
+                {
+                    "ticker": r[0],
+                    "timestamp": r[1],
+                    "sentiment": r[2],
+                    "technical": r[3],
+                    "risk": r[4]
+                } for r in analyses
+            ],
+            "options_briefs": [
+                {
+                    "ticker": r[0],
+                    "timestamp": r[1],
+                    "strike": r[2],
+                    "direction": r[3],
+                    "historical_probability": r[4],
+                    "edge_rating": r[5],
+                    "signal_score": r[6]
+                } for r in options
+            ]
+        })
+
+    except Exception as e:
+        logger.error(f"History API error: {e}")
+        return jsonify({"success": False, "error": "Failed to fetch history"}), 500
+
+
+if __name__ == "__main__":
+    print("\n" + "="*50)
+    print("  Financial Agent API")
+    print("  Running on http://localhost:5000")
+    print("="*50 + "\n")
+    app.run(debug=True, port=5000)

@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scorpius AI</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0A0E14;
+      --surface:   #111820;
+      --border:    #1E2A38;
+      --accent:    #00D4FF;
+      --accent-dim:#004D6B;
+      --bull:      #00C48C;
+      --bear:      #FF4D6A;
+      --warn:      #FFB347;
+      --text:      #E8EDF2;
+      --muted:     #5A7080;
+      --mono:      'IBM Plex Mono', monospace;
+      --sans:      'IBM Plex Sans', sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    /* ── Header ── */
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 18px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+      flex-shrink: 0;
+    }
+    header h1 {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+    header span {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    /* ── LANDING SCREEN ── */
+    #landing {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: calc(100vh - 57px);
+      padding: 40px 20px;
+      gap: 40px;
+      transition: opacity 0.3s;
+    }
+
+    .landing-hero {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .landing-hero .glyph {
+      font-family: var(--mono);
+      font-size: 36px;
+      color: var(--accent);
+      opacity: 0.6;
+      margin-bottom: 8px;
+    }
+    .landing-hero h2 {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      color: var(--text);
+    }
+    .landing-hero p {
+      font-size: 13px;
+      color: var(--muted);
+      max-width: 360px;
+      text-align: center;
+      line-height: 1.7;
+    }
+
+    /* Tab bar */
+    .tab-bar {
+      display: flex;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      width: 100%;
+      max-width: 480px;
+    }
+    .tab-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      padding: 10px 0;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: all 0.15s;
+    }
+    .tab-btn.active {
+      background: var(--accent-dim);
+      color: var(--accent);
+    }
+
+    /* Forms */
+    .form-panel { display: none; flex-direction: column; gap: 14px; width: 100%; max-width: 480px; }
+    .form-panel.active { display: flex; }
+
+    label {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      display: block;
+      margin-bottom: 5px;
+    }
+
+    input, select {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 14px;
+      padding: 11px 14px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    select option { background: var(--surface); }
+
+    .inline-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .btn-primary {
+      width: 100%;
+      background: var(--accent);
+      border: none;
+      border-radius: 5px;
+      color: #000;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 13px;
+      cursor: pointer;
+      transition: opacity 0.15s;
+      margin-top: 4px;
+    }
+    .btn-primary:hover { opacity: 0.85; }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── LOADING SCREEN ── */
+    #loading-screen {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: calc(100vh - 57px);
+      gap: 24px;
+    }
+
+    .spinner-ring {
+      width: 48px; height: 48px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loading-ticker {
+      font-family: var(--mono);
+      font-size: 28px;
+      font-weight: 500;
+      color: var(--accent);
+    }
+
+    .loading-msg {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      min-height: 20px;
+      transition: opacity 0.3s;
+    }
+
+    .loading-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 260px;
+    }
+    .step-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      opacity: 0.3;
+      transition: opacity 0.4s, color 0.4s;
+    }
+    .step-row.active { opacity: 1; color: var(--accent); }
+    .step-row.done { opacity: 0.6; color: var(--bull); }
+    .step-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+
+    /* ── RESULTS SCREEN ── */
+    #results-screen {
+      display: none;
+      padding: 28px 32px;
+      flex-direction: column;
+      gap: 20px;
+      max-width: 900px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .back-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 8px 14px;
+      cursor: pointer;
+      align-self: flex-start;
+      transition: all 0.15s;
+    }
+    .back-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    .result-header {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .result-ticker {
+      font-family: var(--mono);
+      font-size: 32px;
+      font-weight: 500;
+      color: var(--accent);
+    }
+    .result-type {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+    .result-time {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    .score-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .score-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px;
+      text-align: center;
+    }
+    .score-label {
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .score-value {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .bull { color: var(--bull); }
+    .bear { color: var(--bear); }
+    .neutral { color: var(--warn); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+    }
+    .card-title {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .card p { font-size: 14px; line-height: 1.75; color: var(--text); }
+
+    .findings-list { display: flex; flex-direction: column; gap: 8px; }
+    .finding-item {
+      display: flex;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .finding-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-top: 6px;
+      flex-shrink: 0;
+    }
+
+    .concern-item {
+      display: flex;
+      gap: 10px;
+      padding: 10px 12px;
+      background: rgba(255,77,106,0.06);
+      border: 1px solid rgba(255,77,106,0.2);
+      border-radius: 5px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #ffaaaa;
+    }
+
+    .options-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .metric-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 12px;
+      text-align: center;
+    }
+    .metric-label {
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .metric-value {
+      font-family: var(--mono);
+      font-size: 18px;
+      font-weight: 500;
+      color: var(--text);
+    }
+    .metric-sub {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .signal-list { display: flex; flex-direction: column; gap: 6px; }
+    .signal-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+    }
+    .signal-icon { font-size: 14px; width: 20px; text-align: center; }
+    .signal-name {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      width: 90px;
+      flex-shrink: 0;
+    }
+    .signal-note { font-size: 13px; color: var(--text); }
+
+    .conflict-banner {
+      background: rgba(255,179,71,0.08);
+      border: 1px solid rgba(255,179,71,0.3);
+      border-radius: 6px;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: var(--warn);
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+
+    .disclaimer {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      padding: 12px;
+      border-top: 1px solid var(--border);
+      text-align: center;
+    }
+
+    .error-banner {
+      background: rgba(255,77,106,0.08);
+      border: 1px solid rgba(255,77,106,0.3);
+      border-radius: 6px;
+      padding: 14px 16px;
+      font-size: 13px;
+      color: #ff8899;
+      font-family: var(--mono);
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo-dot"></div>
+  <h1>Scorpius AI</h1>
+  <span>Live Market Data</span>
+</header>
+
+<!-- LANDING -->
+<div id="landing">
+  <div class="landing-hero">
+    <div class="glyph">◈</div>
+    <h2>What are we analyzing today?</h2>
+    <p>Enter a ticker for a full research brief or run options context on a specific contract.</p>
+  </div>
+
+  <div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab('research', this)">Research Brief</button>
+    <button class="tab-btn" onclick="switchTab('options', this)">Options Context</button>
+  </div>
+
+  <div class="form-panel active" id="panel-research">
+    <div>
+      <label>Stock Ticker</label>
+      <input id="r-ticker" type="text" placeholder="AAPL" maxlength="6" />
+    </div>
+    <button class="btn-primary" id="r-btn" onclick="runResearch()">Run Analysis →</button>
+  </div>
+
+  <div class="form-panel" id="panel-options">
+    <div>
+      <label>Stock Ticker</label>
+      <input id="o-ticker" type="text" placeholder="AAPL" maxlength="6" />
+    </div>
+    <div class="inline-row">
+      <div>
+        <label>Strike Price ($)</label>
+        <input id="o-strike" type="number" placeholder="265" />
+      </div>
+      <div>
+        <label>Days to Expiry</label>
+        <input id="o-days" type="number" placeholder="11" min="1" max="365" />
+      </div>
+    </div>
+    <div>
+      <label>Direction</label>
+      <select id="o-direction">
+        <option value="put">Put — Bearish</option>
+        <option value="call">Call — Bullish</option>
+      </select>
+    </div>
+    <button class="btn-primary" id="o-btn" onclick="runOptions()">Run Options Context →</button>
+  </div>
+</div>
+
+<!-- LOADING -->
+<div id="loading-screen">
+  <div class="spinner-ring"></div>
+  <div class="loading-ticker" id="loading-ticker"></div>
+  <div class="loading-msg" id="loading-msg"></div>
+  <div class="loading-steps" id="loading-steps"></div>
+</div>
+
+<!-- RESULTS -->
+<div id="results-screen">
+  <button class="back-btn" onclick="showLanding()">← New Analysis</button>
+  <div id="results-content"></div>
+</div>
+
+<script>
+  const API = 'http://localhost:5000';
+
+  const researchMessages = [
+    "Waking up the agents...",
+    "Pulling live market data...",
+    "Reading today's headlines...",
+    "Doing the math on RSI and MACD...",
+    "Checking the macro vibes...",
+    "Running the risk numbers...",
+    "Claude is thinking really hard...",
+    "Almost there, don't touch anything...",
+    "Generating your brief..."
+  ];
+
+  const optionsMessages = [
+    "Waking up the agents...",
+    "Pulling live market data...",
+    "Checking the headlines...",
+    "Calculating technical indicators...",
+    "Reading the macro environment...",
+    "Running risk metrics...",
+    "Calculating historical probability...",
+    "Checking how many times this move happened...",
+    "Generating your options brief..."
+  ];
+
+  const researchSteps = [
+    "Market Data Agent",
+    "Sentiment Agent",
+    "Technical Agent",
+    "Macro Agent",
+    "Risk Agent",
+    "Report Agent"
+  ];
+
+  const optionsSteps = [
+    "Market Data Agent",
+    "Sentiment Agent",
+    "Technical Agent",
+    "Macro Agent",
+    "Risk Agent",
+    "Options Probability Engine",
+    "Signal Scoring"
+  ];
+
+  let msgInterval = null;
+  let stepInterval = null;
+
+  function showLanding() {
+    document.getElementById('landing').style.display = 'flex';
+    document.getElementById('loading-screen').style.display = 'none';
+    document.getElementById('results-screen').style.display = 'none';
+  }
+
+  function showLoading(ticker, messages, steps) {
+    document.getElementById('landing').style.display = 'none';
+    document.getElementById('results-screen').style.display = 'none';
+    const ls = document.getElementById('loading-screen');
+    ls.style.display = 'flex';
+
+    document.getElementById('loading-ticker').textContent = ticker;
+
+    // Rotating funny messages
+    let mi = 0;
+    document.getElementById('loading-msg').textContent = messages[0];
+    clearInterval(msgInterval);
+    msgInterval = setInterval(() => {
+      mi = (mi + 1) % messages.length;
+      document.getElementById('loading-msg').textContent = messages[mi];
+    }, 2800);
+
+    // Step indicators
+    const stepsEl = document.getElementById('loading-steps');
+    stepsEl.innerHTML = steps.map((s, i) => `
+      <div class="step-row" id="step-${i}">
+        <div class="step-dot"></div>
+        <span>${s}</span>
+      </div>`).join('');
+
+    let si = 0;
+    clearInterval(stepInterval);
+    document.getElementById(`step-0`).classList.add('active');
+    stepInterval = setInterval(() => {
+      if (si < steps.length - 1) {
+        document.getElementById(`step-${si}`).classList.remove('active');
+        document.getElementById(`step-${si}`).classList.add('done');
+        si++;
+        document.getElementById(`step-${si}`).classList.add('active');
+      }
+    }, 3000);
+  }
+
+  function showResults(html) {
+    clearInterval(msgInterval);
+    clearInterval(stepInterval);
+    document.getElementById('loading-screen').style.display = 'none';
+    const rs = document.getElementById('results-screen');
+    rs.style.display = 'flex';
+    document.getElementById('results-content').innerHTML = html;
+    window.scrollTo(0, 0);
+  }
+
+  function switchTab(tab, btn) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.form-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('panel-' + tab).classList.add('active');
+  }
+
+  function sentimentColor(val) {
+    if (!val) return 'neutral';
+    const v = val.toLowerCase();
+    if (v.includes('bull') || v === 'risk-on') return 'bull';
+    if (v.includes('bear') || v === 'risk-off') return 'bear';
+    return 'neutral';
+  }
+
+  async function runResearch() {
+    const ticker = document.getElementById('r-ticker').value.trim().toUpperCase();
+    if (!ticker) return;
+
+    document.getElementById('r-btn').disabled = true;
+    showLoading(ticker, researchMessages, researchSteps);
+
+    try {
+      const res = await fetch(`${API}/analyze`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ticker})
+      });
+      const data = await res.json();
+
+      if (!data.success) {
+        showResults(`<div class="error-banner">⚠ ${data.error}</div>`);
+        return;
+      }
+
+      showResults(buildResearchHTML(data));
+
+    } catch(e) {
+      showResults(`<div class="error-banner">⚠ Could not connect to API. Make sure api.py is running.</div>`);
+    } finally {
+      document.getElementById('r-btn').disabled = false;
+    }
+  }
+
+  async function runOptions() {
+    const ticker = document.getElementById('o-ticker').value.trim().toUpperCase();
+    const strike = parseFloat(document.getElementById('o-strike').value);
+    const days   = parseInt(document.getElementById('o-days').value);
+    const dir    = document.getElementById('o-direction').value;
+
+    if (!ticker || !strike || !days) return;
+
+    document.getElementById('o-btn').disabled = true;
+    showLoading(ticker, optionsMessages, optionsSteps);
+
+    try {
+      const res = await fetch(`${API}/options`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ticker, strike, days, direction: dir})
+      });
+      const data = await res.json();
+
+      if (!data.success) {
+        showResults(`<div class="error-banner">⚠ ${data.error}</div>`);
+        return;
+      }
+
+      showResults(buildOptionsHTML(data));
+
+    } catch(e) {
+      showResults(`<div class="error-banner">⚠ Could not connect to API. Make sure api.py is running.</div>`);
+    } finally {
+      document.getElementById('o-btn').disabled = false;
+    }
+  }
+
+  function buildResearchHTML(data) {
+    const r = data.report;
+    const s = data.agent_scores;
+
+    const concerns = r.areas_of_concern && r.areas_of_concern.length
+      ? `<div class="card">
+          <div class="card-title">Areas of Concern</div>
+          <div class="findings-list">
+            ${r.areas_of_concern.map(c => `
+              <div class="concern-item">
+                <span>⚠</span>
+                <span>${c}</span>
+              </div>`).join('')}
+          </div>
+        </div>` : '';
+
+    return `
+      <div class="result-header">
+        <span class="result-ticker">${data.ticker}</span>
+        <span class="result-type">Research Brief</span>
+        <span class="result-time">${data.elapsed_seconds}s</span>
+      </div>
+
+      <div class="score-row">
+        <div class="score-card">
+          <div class="score-label">Sentiment</div>
+          <div class="score-value ${sentimentColor(s.sentiment)}">${s.sentiment}</div>
+        </div>
+        <div class="score-card">
+          <div class="score-label">Technical</div>
+          <div class="score-value ${sentimentColor(s.technical)}">${s.technical}</div>
+        </div>
+        <div class="score-card">
+          <div class="score-label">Macro</div>
+          <div class="score-value ${sentimentColor(s.macro)}">${s.macro}</div>
+        </div>
+        <div class="score-card">
+          <div class="score-label">Risk</div>
+          <div class="score-value ${s.risk === 'High' ? 'bear' : s.risk === 'Low' ? 'bull' : 'neutral'}">${s.risk}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Executive Summary</div>
+        <p>${r.executive_summary}</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Key Findings</div>
+        <div class="findings-list">
+          ${r.key_findings.map(f => `
+            <div class="finding-item">
+              <div class="finding-dot"></div>
+              <span>${f}</span>
+            </div>`).join('')}
+        </div>
+      </div>
+
+      ${concerns}
+
+      <div class="card">
+        <div class="card-title">Macro Context</div>
+        <p>${r.macro_context}</p>
+      </div>
+
+      <div class="disclaimer">${r.disclaimer}</div>`;
+  }
+
+  function buildOptionsHTML(data) {
+    const a = data.analysis;
+    const c = data.contract;
+    const s = data.agent_scores;
+    const sb = a.signal_breakdown;
+
+    const signals = ['sentiment','technical','macro','risk','rsi'];
+    const signalRows = signals.map(key => {
+      const sig = sb[key];
+      if (!sig) return '';
+      return `<div class="signal-row">
+        <span class="signal-icon">${sig.aligned ? '✓' : '⚠'}</span>
+        <span class="signal-name">${key}</span>
+        <span class="signal-note">${sig.note}</span>
+      </div>`;
+    }).join('');
+
+    const conflict = a.key_conflict && a.key_conflict.toLowerCase() !== 'none'
+      ? `<div class="conflict-banner">
+          <span>⚠</span>
+          <span><strong>Key Conflict:</strong> ${a.key_conflict}</span>
+        </div>` : '';
+
+    const edgeColor = a.edge_rating === 'Strong' ? 'bull' : a.edge_rating === 'Weak' ? 'bear' : 'neutral';
+
+    return `
+      <div class="result-header">
+        <span class="result-ticker">${data.ticker}</span>
+        <span class="result-type">$${c.strike} ${c.direction.toUpperCase()} · ${c.days_to_exp}d</span>
+        <span class="result-time">Current: $${c.current_price}</span>
+      </div>
+
+      <div class="options-metrics">
+        <div class="metric-card">
+          <div class="metric-label">Signal Score</div>
+          <div class="metric-value ${sentimentColor(a.signal_score)}">${a.signal_score}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Hist. Probability</div>
+          <div class="metric-value">${a.historical_probability}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Edge Ratio</div>
+          <div class="metric-value ${edgeColor}">${a.edge_ratio}</div>
+          <div class="metric-sub">${a.edge_rating}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Move Needed</div>
+          <div class="metric-value">${c.required_move_pct}%</div>
+          <div class="metric-sub">vs ${c.expected_move_pct}% expected</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Bottom Line</div>
+        <p>${a.bottom_line}</p>
+      </div>
+
+      <div class="score-row">
+        <div class="score-card">
+          <div class="score-label">Sentiment</div>
+          <div class="score-value ${sentimentColor(s.sentiment)}">${s.sentiment}</div>
+        </div>
+        <div class="score-card">
+          <div class="score-label">Technical</div>
+          <div class="score-value ${sentimentColor(s.technical)}">${s.technical}</div>
+        </div>
+        <div class="score-card">
+          <div class="score-label">Macro</div>
+          <div class="score-value ${sentimentColor(s.macro)}">${s.macro}</div>
+        </div>
+        <div class="score-card">
+          <div class="score-label">Risk</div>
+          <div class="score-value ${s.risk === 'High' ? 'bear' : s.risk === 'Low' ? 'bull' : 'neutral'}">${s.risk}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Signal Breakdown</div>
+        <div class="signal-list">${signalRows}</div>
+      </div>
+
+      ${conflict}
+
+      <div class="card">
+        <div class="card-title">Time Decay Note</div>
+        <p>${a.time_decay_note}</p>
+      </div>
+
+      <div class="disclaimer">${data.disclaimer}</div>`;
+  }
+
+  // Enter key support
+  document.getElementById('r-ticker').addEventListener('keydown', e => { if(e.key === 'Enter') runResearch(); });
+  document.getElementById('o-ticker').addEventListener('keydown', e => { if(e.key === 'Enter') runOptions(); });
+</script>
+</body>
+</html>
