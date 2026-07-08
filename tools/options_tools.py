@@ -210,7 +210,7 @@ def get_options_context(ticker: str, strike: float, days_to_exp: int, direction:
     return result
 
 
-def get_alternative_scenarios(ticker: str, strike: float, days_to_exp: int, direction: str) -> list:
+def get_alternative_scenarios(ticker: str, strike: float, days_to_exp: int, direction: str, current_probability: float = 0, current_required_move_pct: float = 0) -> list:
     """
     Tests nearby strikes and expiration dates to find better setups.
     Returns ranked alternatives with historical probability and edge ratio.
@@ -230,73 +230,18 @@ def get_alternative_scenarios(ticker: str, strike: float, days_to_exp: int, dire
 
     returns = df["Close"].pct_change().dropna()
     daily_vol = returns.std()
+    closes = df["Close"]
 
-    alternative_strikes = []
-    if direction.lower() == "put":
-        for pct in [-1.5, -3.0, -5.0, -7.5, -10.0]:
-            alt_strike = round(current_price * (1 + pct / 100), 2)
-            if alt_strike != strike and alt_strike > 0:
-                alternative_strikes.append(alt_strike)
-    else:
-        for pct in [1.5, 3.0, 5.0, 7.5, 10.0]:
-            alt_strike = round(current_price * (1 + pct / 100), 2)
-            if alt_strike != strike and alt_strike > 0:
-                alternative_strikes.append(alt_strike)
-
-    alternative_days = [d for d in [7, 14, 21, 30] if d != days_to_exp]
-
-    scenarios = []
-
-    for alt_strike in alternative_strikes:
+    def calculate_scenario(alt_strike, alt_days):
+        """Calculate stats for a given strike + expiry combination."""
         required_move = alt_strike - current_price
         required_move_pct = round((required_move / current_price) * 100, 2)
 
-        hit_count = 0
-        total_windows = 0
-        closes = df["Close"]
-
-        for i in range(len(closes) - days_to_exp):
-            if i + days_to_exp >= len(closes):
-                break
-            start = closes.iloc[i]
-            end = closes.iloc[i + days_to_exp]
-            if start == 0:
-                continue
-            move_pct = ((end - start) / start) * 100
-            total_windows += 1
-            if direction.lower() == "put":
-                if move_pct <= required_move_pct:
-                    hit_count += 1
-            else:
-                if move_pct >= required_move_pct:
-                    hit_count += 1
-
-        if total_windows == 0:
-            continue
-
-        hist_prob = round((hit_count / total_windows) * 100, 1)
-        expected_move = round(daily_vol * np.sqrt(days_to_exp) * 100, 2)
-        edge_ratio = round(expected_move / abs(required_move_pct), 2) if required_move_pct != 0 else 0
-        edge_rating = "Strong" if edge_ratio >= 2.0 else "Moderate" if edge_ratio >= 1.0 else "Weak"
-
-        scenarios.append({
-            "strike": alt_strike,
-            "days": days_to_exp,
-            "required_move_pct": required_move_pct,
-            "historical_probability": hist_prob,
-            "edge_ratio": edge_ratio,
-            "edge_rating": edge_rating,
-            "type": "strike"
-        })
-
-    best_strike = alternative_strikes[1] if len(alternative_strikes) > 1 else strike
-    for alt_days in alternative_days[:2]:
-        required_move = best_strike - current_price
-        required_move_pct = round((required_move / current_price) * 100, 2)
+        if abs(required_move_pct) < 0.1:
+            return None  # Skip strikes too close to current price
 
         hit_count = 0
         total_windows = 0
-        closes = df["Close"]
 
         for i in range(len(closes) - alt_days):
             if i + alt_days >= len(closes):
@@ -314,23 +259,87 @@ def get_alternative_scenarios(ticker: str, strike: float, days_to_exp: int, dire
                 if move_pct >= required_move_pct:
                     hit_count += 1
 
-        if total_windows == 0:
-            continue
+        # Minimum sample size — don't trust less than 20 windows
+        if total_windows < 20:
+            return None
 
         hist_prob = round((hit_count / total_windows) * 100, 1)
+
+        # Use correct daily_vol for THIS expiration period
         expected_move = round(daily_vol * np.sqrt(alt_days) * 100, 2)
         edge_ratio = round(expected_move / abs(required_move_pct), 2) if required_move_pct != 0 else 0
-        edge_rating = "Strong" if edge_ratio >= 2.0 else "Moderate" if edge_ratio >= 1.0 else "Weak"
 
-        scenarios.append({
-            "strike": best_strike,
+        if edge_ratio >= 3.0:
+            edge_rating = "Exceptional"
+        elif edge_ratio >= 2.0:
+            edge_rating = "Strong"
+        elif edge_ratio >= 1.0:
+            edge_rating = "Moderate"
+        else:
+            edge_rating = "Weak"
+
+        # Combined score — weights both probability and edge
+        score = round(hist_prob * edge_ratio, 2)
+
+        return {
+            "strike": alt_strike,
             "days": alt_days,
             "required_move_pct": required_move_pct,
             "historical_probability": hist_prob,
+            "hit_count": hit_count,
+            "total_windows": total_windows,
             "edge_ratio": edge_ratio,
             "edge_rating": edge_rating,
-            "type": "expiry"
-        })
+            "score": score,
+            "best": False
+        }
 
-    scenarios.sort(key=lambda x: (x["historical_probability"], x["edge_ratio"]), reverse=True)
+    # Generate strikes — finer granularity, 8 points instead of 5
+    strike_pcts = [-1.0, -2.0, -3.5, -5.0, -7.0, -10.0, -13.0, -15.0] if direction.lower() == "put" \
+        else [1.0, 2.0, 3.5, 5.0, 7.0, 10.0, 13.0, 15.0]
+
+    alternative_strikes = []
+    for pct in strike_pcts:
+        alt = round(current_price * (1 + pct / 100), 2)
+        if alt != strike and alt > 0:
+            alternative_strikes.append(alt)
+
+    # Generate expirations
+    alternative_days = [d for d in [7, 10, 14, 21, 30] if d != days_to_exp]
+
+    scenarios = []
+
+    # Test all strikes at original expiry
+    for alt_strike in alternative_strikes:
+        result = calculate_scenario(alt_strike, days_to_exp)
+        if result:
+            scenarios.append(result)
+
+    # Test top 3 strikes at alternative expirations
+    if scenarios:
+        top_strikes = sorted(scenarios, key=lambda x: x["score"], reverse=True)[:3]
+        for s in top_strikes:
+            for alt_days in alternative_days[:3]:
+                result = calculate_scenario(s["strike"], alt_days)
+                if result:
+                    # Avoid duplicates
+                    exists = any(x["strike"] == result["strike"] and x["days"] == result["days"] for x in scenarios)
+                    if not exists:
+                        scenarios.append(result)
+
+    # Current setup score — use passed parameters (fixes the silent bug)
+    current_expected = round(daily_vol * np.sqrt(days_to_exp) * 100, 2)
+    current_edge = round(current_expected / abs(current_required_move_pct), 2) if current_required_move_pct != 0 else 0
+    current_score = round(current_probability * current_edge, 2)
+
+   # Always return the 3 strongest alternatives regardless of current setup
+    scenarios.sort(key=lambda x: x["score"], reverse=True)
+
+    if not scenarios:
+        return []
+
+    scenarios[0]["best"] = True
+    for s in scenarios[1:]:
+        s["best"] = False
+
     return scenarios[:3]

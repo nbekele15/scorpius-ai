@@ -117,7 +117,7 @@
   <div class="form-panel active" id="panel-research">
     <div>
       <label>Stock Ticker</label>
-      <input id="r-ticker" type="text" placeholder="AAPL" maxlength="6" />
+  <input id="r-ticker" type="text" maxlength="6" />
     </div>
     <button class="btn-primary" id="r-btn" onclick="runResearch()">Run Analysis →</button>
   </div>
@@ -125,16 +125,17 @@
   <div class="form-panel" id="panel-options">
     <div>
       <label>Stock Ticker</label>
-      <input id="o-ticker" type="text" placeholder="AAPL" maxlength="6" />
-    </div>
+      <input id="o-ticker" type="text" maxlength="6" />
+
+</div>
     <div class="inline-row">
       <div>
         <label>Strike Price ($)</label>
-        <input id="o-strike" type="number" placeholder="265" />
+        <input id="o-strike" type="number" />
       </div>
       <div>
         <label>Days to Expiry</label>
-        <input id="o-days" type="number" placeholder="11" min="1" max="365" />
+        <input id="o-days" type="number" min="1" max="365" />
       </div>
     </div>
     <div>
@@ -162,32 +163,34 @@
 
 <script>
   const API = 'http://localhost:5000';
+  let lastWasAlt = false;
+  let altTicker = '';
+  let altStrike = '';
+  let altDays = '';
 
   const researchMessages = [
-    "Waking up the agents...",
     "Pulling live market data...",
-    "Reading today's headlines...",
-    "Doing the math on RSI and MACD...",
-    "Checking the macro vibes...",
-    "Running the risk numbers...",
-    "Almost there, don't touch anything...",
-    "Generating your brief..."
+    "Analyzing sentiment...",
+    "Running technical indicators...",
+    "Reading macro environment...",
+    "Calculating risk metrics...",
+    "Synthesizing analysis...",
+    "Finalizing research brief..."
   ];
 
   const optionsMessages = [
-    "Waking up the agents...",
     "Pulling live market data...",
-    "Checking the headlines...",
-    "Calculating technical indicators...",
-    "Reading the macro environment...",
-    "Running risk metrics...",
-    "Calculating historical probability...",
-    "Scanning alternative scenarios...",
-    "Generating your options brief..."
+    "Analyzing sentiment...",
+    "Running technical indicators...",
+    "Reading macro environment...",
+    "Calculating risk metrics...",
+    "Running probability engine...",
+    "Mapping alternative scenarios...",
+    "Finalizing options brief..."
   ];
 
-  const researchSteps = ["Market Data Agent","Sentiment Agent","Technical Agent","Macro Agent","Risk Agent","Report Agent"];
-  const optionsSteps = ["Market Data Agent","Sentiment Agent","Technical Agent","Macro Agent","Risk Agent","Options Probability Engine","Alternative Scenarios"];
+  const researchSteps = ["Scanning market signals...","Analyzing momentum...","Reading macro environment...","Calculating risk profile...","Running probability engine...","Generating brief..."];
+  const optionsSteps = ["Scanning market signals...","Analyzing momentum...","Reading macro environment...","Calculating risk profile...","Running probability engine...","Mapping alternatives...","Generating brief..."];
 
   let msgInterval = null;
   let stepInterval = null;
@@ -255,6 +258,22 @@
     return 'neutral';
   }
 
+  function isAltInput() {
+    if (!lastWasAlt) return false;
+    const ticker = document.getElementById('o-ticker').value.trim().toUpperCase();
+    const strike = document.getElementById('o-strike').value.trim();
+    const days = document.getElementById('o-days').value.trim();
+    // Still an alt if any of the alt values match current input
+    if (ticker === altTicker && strike === altStrike && days === altDays) return true;
+    // User changed ALL three fields — treat as new input
+    if (ticker !== altTicker && strike !== altStrike && days !== altDays) {
+      lastWasAlt = false;
+      return false;
+    }
+    // Partial change — still treat as alt
+    return true;
+  }
+
   async function runResearch() {
     const ticker = document.getElementById('r-ticker').value.trim().toUpperCase();
     if (!ticker) return;
@@ -283,12 +302,15 @@
     const dir = document.getElementById('o-direction').value;
     if (!ticker || !strike || !days) return;
     document.getElementById('o-btn').disabled = true;
+
+    const sendAsAlt = isAltInput();
+
     showLoading(ticker, optionsMessages, optionsSteps);
     try {
       const res = await fetch(`${API}/options`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ticker, strike, days, direction: dir})
+        body: JSON.stringify({ticker, strike, days, direction: dir, is_alt: sendAsAlt})
       });
       const data = await res.json();
       if (!data.success) { showResults(`<div class="error-banner">⚠ ${data.error}</div>`); return; }
@@ -328,21 +350,59 @@
       <div class="disclaimer">${r.disclaimer}</div>`;
   }
 
-  function buildAlternatives(alternatives) {
+  function buildOppositeContext(scenarios, ticker, oppositeDir) {
+    if (!scenarios || scenarios.length === 0) return '';
+    const dirLabel = oppositeDir.toUpperCase();
+    const rows = scenarios.map(a => {
+      const edgeColor = a.edge_rating === 'Exceptional' || a.edge_rating === 'Strong' ? 'bull' :
+                        a.edge_rating === 'Weak' ? 'bear' : 'neutral';
+      return `
+        <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;
+          border:1px solid var(--border);border-radius:5px;background:var(--bg);">
+          <span style="font-family:var(--mono);font-size:12px;color:var(--text);width:110px">
+            $${a.strike} · ${a.days}d
+          </span>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--muted);flex:1">
+            ${a.historical_probability}% hist prob
+          </span>
+          <span class="score-value ${edgeColor}" style="font-size:11px">
+            ${a.edge_ratio}x ${a.edge_rating}
+          </span>
+        </div>`;
+    }).join('');
+    return `
+      <div style="border-top:1px solid var(--border);padding-top:16px;margin-top:4px">
+        <div style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;
+          text-transform:uppercase;color:var(--muted);margin-bottom:6px">
+          Opposite Direction — For Reference Only
+        </div>
+        <div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:10px">
+          Historical data for a ${dirLabel} position on ${ticker}
+          at equivalent strike distance. Not a suggestion to switch thesis.
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">${rows}</div>
+      </div>`;
+  }
+
+  function buildAlternatives(alternatives, ticker, direction) {
     if (!alternatives || alternatives.length === 0) return '';
     const rows = alternatives.map(a => {
-      const edgeColor = a.edge_rating === 'Strong' ? 'bull' : a.edge_rating === 'Weak' ? 'bear' : 'neutral';
+      const edgeColor = a.edge_rating === 'Strong' || a.edge_rating === 'Exceptional' ? 'bull' : a.edge_rating === 'Weak' ? 'bear' : 'neutral';
       const label = `$${a.strike} · ${a.days}d`;
-      return `<div class="signal-row">
-        <span class="signal-name" style="width:140px">${label}</span>
+      const crown = a.best ? '<span style="color:var(--warn);margin-right:6px">👑</span>' : '<span style="margin-right:6px;opacity:0">👑</span>';
+      return `<div class="signal-row" style="cursor:pointer;${a.best ? 'border-color:var(--warn);background:rgba(255,179,71,0.04)' : ''}"
+        onclick="runAlt('${ticker}', ${a.strike}, ${a.days}, '${direction}')">
+        ${crown}
+        <span class="signal-name" style="width:120px">${label}</span>
         <span class="signal-note" style="flex:1">${a.historical_probability}% hist prob</span>
         <span class="score-value ${edgeColor}" style="font-size:12px;margin-left:auto">${a.edge_ratio}x ${a.edge_rating}</span>
+        <span style="font-family:var(--mono);font-size:10px;color:var(--accent);margin-left:12px">RUN →</span>
       </div>`;
     }).join('');
     return `<div class="card">
       <div class="card-title">Alternative Scenarios — Based on Historical Data</div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:12px;font-family:var(--mono);">
-        Nearby contracts with better historical probability for the same directional thesis. Research only — not a recommendation.
+        👑 marks the strongest setup. Click any row to run that analysis.
       </div>
       <div class="signal-list">${rows}</div>
     </div>`;
@@ -388,12 +448,38 @@
       <div class="card"><div class="card-title">Signal Breakdown</div><div class="signal-list">${signalRows}</div></div>
       ${conflict}
       <div class="card"><div class="card-title">Time Decay Note</div><p>${a.time_decay_note}</p></div>
-      ${buildAlternatives(a.alternatives || [])}
+      ${buildAlternatives(a.alternatives || [], data.ticker, data.contract.direction)}
+      ${buildOppositeContext(a.opposite_context || [], data.ticker, a.opposite_direction || '')}
       <div class="disclaimer">${data.disclaimer}</div>`;
+  }
+
+  async function runAlt(ticker, strike, days, direction) {
+    lastWasAlt = true;
+    altTicker = ticker.toUpperCase();
+    altStrike = String(strike);
+    altDays = String(days);
+    document.getElementById('o-ticker').value = ticker;
+    document.getElementById('o-strike').value = strike;
+    document.getElementById('o-days').value = days;
+    document.getElementById('o-direction').value = direction;
+    showLoading(ticker, optionsMessages, optionsSteps);
+    try {
+      const res = await fetch(`${API}/options`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ticker, strike, days, direction, is_alt: true})
+      });
+      const data = await res.json();
+      if (!data.success) { showResults(`<div class="error-banner">⚠ ${data.error}</div>`); return; }
+      showResults(buildOptionsHTML(data));
+    } catch(e) {
+      showResults(`<div class="error-banner">⚠ Could not connect to API. Make sure api.py is running.</div>`);
+    }
   }
 
   document.getElementById('r-ticker').addEventListener('keydown', e => { if(e.key==='Enter') runResearch(); });
   document.getElementById('o-ticker').addEventListener('keydown', e => { if(e.key==='Enter') runOptions(); });
+
 </script>
 </body>
 </html>

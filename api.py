@@ -11,6 +11,22 @@ logger = get_logger(__name__)
 initialize_db()
 
 
+def _get_alternatives(result, raw):
+    """
+    Always return the 3 strongest alternatives on first run.
+    Sorted by combined score (probability x edge ratio).
+    Never shown on alt runs — handled by is_alt flag.
+    """
+    try:
+        alternatives = result.get("alternatives", [])
+        if not alternatives:
+            return []
+        sorted_alts = sorted(alternatives, key=lambda x: x.get("score", 0), reverse=True)
+        return sorted_alts[:3]
+    except:
+        return []
+
+
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({"status": "ok", "message": "Scorpius AI API running"})
@@ -18,14 +34,9 @@ def health():
 
 @app.route("/analyze", methods=["POST"])
 def analyze():
-    """
-    Full research brief endpoint.
-    Body: { "ticker": "AAPL" }
-    """
     try:
         data = request.get_json()
         ticker = validate_ticker(data.get("ticker", ""))
-
         logger.info(f"API: full analysis requested for {ticker}")
 
         from orchestrator import run_full_analysis
@@ -62,10 +73,6 @@ def analyze():
 
 @app.route("/options", methods=["POST"])
 def options():
-    """
-    Options context endpoint.
-    Body: { "ticker": "AAPL", "strike": 265, "days": 11, "direction": "put" }
-    """
     try:
         data = request.get_json()
         ticker = validate_ticker(data.get("ticker", ""))
@@ -77,6 +84,7 @@ def options():
 
         days = int(data.get("days"))
         direction = data.get("direction", "put").lower()
+        is_alt = data.get("is_alt", False)
 
         if direction not in ["put", "call"]:
             return jsonify({"success": False, "error": "Direction must be put or call"}), 400
@@ -112,7 +120,10 @@ def options():
                 "signal_breakdown": result["signal_breakdown"],
                 "time_decay_note": result["time_decay_note"],
                 "key_conflict": result["key_conflict"],
-                "alternatives": result.get("alternatives", [])
+                "alternatives": [] if is_alt else _get_alternatives(result, raw),
+                "opposite_context": [] if is_alt else result.get("opposite_context", []),
+                "opposite_context": result.get("opposite_context", []),
+                "opposite_direction": result.get("opposite_direction", "")
             },
             "agent_scores": {
                 "sentiment": results["sentiment"]["sentiment_score"],
@@ -132,10 +143,6 @@ def options():
 
 @app.route("/history", methods=["GET"])
 def history():
-    """
-    Returns recent analyses from the database.
-    Optional query param: ?ticker=AAPL
-    """
     try:
         from database.db import get_recent_analyses, get_recent_options_briefs
 
