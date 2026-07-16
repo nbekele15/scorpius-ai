@@ -120,6 +120,10 @@ REQUIRED OUTPUT SCHEMA:
 
     # Override areas of concern with Python calculated list
     result["areas_of_concern"] = payload["areas_of_concern"]
+    result["disclaimer"] = "This report is for research purposes only and does not constitute financial advice. All metrics are mathematically calculated. Past performance does not guarantee future results."
+    result.setdefault("executive_summary", "Summary unavailable.")
+    result.setdefault("key_findings", [])
+    result.setdefault("macro_context", "")
 
     log_analysis(
         ticker=ticker,

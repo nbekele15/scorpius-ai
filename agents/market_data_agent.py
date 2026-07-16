@@ -1,4 +1,3 @@
-import os
 import json
 from datetime import datetime
 import anthropic
@@ -9,41 +8,78 @@ from models import MarketAnalysis
 from utils.logger import get_logger
 from utils.input_validator import validate_ticker
 from utils.audit_log import log_analysis
+from utils.output_validator import validate_output, build_payload
 
 logger = get_logger(__name__)
-
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
 
 
 def run_market_agent(ticker: str) -> MarketAnalysis:
-    """
-    Fetches market data for a ticker and uses Claude to analyze it.
-    Returns a validated MarketAnalysis object.
-    """
     ticker = validate_ticker(ticker)
     logger.info(f"Running market agent for {ticker}")
 
     # Step 1: fetch real data
     stock_data = get_stock_data(ticker)
 
-    # Step 2: load the system prompt
-    with open("prompts/market_agent.txt", "r") as f:
+    # Step 2: Python builds rigid payload — no raw data to Claude
+    price_position_pct = round(
+        (stock_data.price - stock_data.fifty_two_week_low) /
+        (stock_data.fifty_two_week_high - stock_data.fifty_two_week_low) * 100, 1
+    ) if (stock_data.fifty_two_week_high - stock_data.fifty_two_week_low) != 0 else 50
+
+    volume_context = "elevated" if stock_data.volume > 50000000 else "normal"
+
+    market_cap = stock_data.market_cap or 0
+    if market_cap > 1e12:
+        market_cap_tier = "mega-cap"
+    elif market_cap > 1e10:
+        market_cap_tier = "large-cap"
+    else:
+        market_cap_tier = "mid-cap"
+
+    payload = {
+        "ticker": ticker,
+        "price": stock_data.price,
+        "volume": stock_data.volume,
+        "volume_context": volume_context,
+        "fifty_two_week_high": stock_data.fifty_two_week_high,
+        "fifty_two_week_low": stock_data.fifty_two_week_low,
+        "price_position_pct": price_position_pct,
+        "price_position_label": (
+            "upper range" if price_position_pct > 66 else
+            "middle range" if price_position_pct > 33 else
+            "lower range"
+        ),
+        "market_cap": market_cap,
+        "market_cap_tier": market_cap_tier,
+        "distance_from_high_pct": round(
+            (stock_data.fifty_two_week_high - stock_data.price) /
+            stock_data.fifty_two_week_high * 100, 1
+        ),
+        "gain_from_low_pct": round(
+            (stock_data.price - stock_data.fifty_two_week_low) /
+            stock_data.fifty_two_week_low * 100, 1
+        )
+    }
+
+    # Step 3: load prompt
+    with open("prompts/formatter_prompt.txt", "r") as f:
         system_prompt = f.read()
+        
+    # Step 4: Claude formats only — receives structured payload
+    output_schema = """{
+  "summary": "2-3 sentences describing only what the data shows",
+  "key_observations": ["fact 1", "fact 2", "fact 3"]
+}"""
 
-    # Step 3: send data to Claude for analysis
-    user_message = f"""Here is the current market data for {ticker}:
+    user_message = f"""Format this pre-calculated market data into the required JSON structure.
+Use only the data provided. Do not add external analysis.
 
-Price: ${stock_data.price}
-Volume: {stock_data.volume:,}
-52-Week High: ${stock_data.fifty_two_week_high}
-52-Week Low: ${stock_data.fifty_two_week_low}
-Market Cap: ${stock_data.market_cap:,.0f}
+DATA:
+{build_payload(payload)}
 
-Provide your analysis in this exact JSON format and nothing else:
-{{
-  "summary": "2-3 sentence summary",
-  "key_observations": ["observation 1", "observation 2", "observation 3"]
-}}"""
+REQUIRED OUTPUT SCHEMA:
+{output_schema}"""
 
     response = client.messages.create(
         model=MODEL,
@@ -53,13 +89,14 @@ Provide your analysis in this exact JSON format and nothing else:
     )
 
     raw_text = response.content[0].text.strip()
-
-    # Clean up in case Claude wraps it in markdown code fences
     raw_text = raw_text.replace("```json", "").replace("```", "").strip()
+
+    # Step 5: validate output — strip any advisory language
+    raw_text = validate_output(raw_text, context=f"market_agent_{ticker}")
 
     parsed = json.loads(raw_text)
 
-    # Step 4: validate Claude's output
+    # Step 6: build validated result
     analysis = MarketAnalysis(
         ticker=ticker,
         summary=parsed["summary"],
@@ -67,27 +104,19 @@ Provide your analysis in this exact JSON format and nothing else:
         timestamp=datetime.now()
     )
 
-    # Step 5: write to audit log
     log_analysis(
         ticker=ticker,
-        data_used=stock_data.model_dump(),
+        data_used=payload,
         analysis=analysis.model_dump_json()
     )
 
-    logger.info(f"Analysis complete for {ticker}")
+    logger.info(f"Market agent complete for {ticker}")
     return analysis
 
 
 if __name__ == "__main__":
     ticker = input("Enter a stock ticker: ")
     result = run_market_agent(ticker)
-
-    print("\n" + "="*50)
-    print(f"MARKET ANALYSIS: {result.ticker}")
-    print("="*50)
-    print(f"\n{result.summary}\n")
-    print("Key Observations:")
+    print(f"\n{result.summary}")
     for obs in result.key_observations:
         print(f"  • {obs}")
-    print(f"\nGenerated: {result.timestamp}")
-    print("="*50)

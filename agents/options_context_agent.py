@@ -3,7 +3,7 @@ from datetime import datetime
 import anthropic
 
 from config import ANTHROPIC_API_KEY, MODEL
-from tools.options_tools import get_options_context, get_alternative_scenarios
+from tools.options_tools import get_options_context, get_alternative_scenarios, get_opposite_direction_context
 from utils.logger import get_logger
 from utils.input_validator import validate_ticker
 from utils.audit_log import log_analysis
@@ -157,6 +157,9 @@ def run_options_agent(ticker: str, strike: float, days_to_exp: int, direction: s
         "edge_rating": edge_rating,
         "key_conflict": key_conflict,
         "theta_note": theta_note,
+        "first_trade_price": options_data.get("first_trade_price"),
+        "pct_from_first_trade": options_data.get("pct_from_first_trade"),
+        "trading_days_available": options_data.get("trading_days_available"),
         "signals": {
             "sentiment": {"aligned": sentiment_aligned, "note": sentiment_note},
             "technical": {"aligned": technical_aligned, "note": technical_note},
@@ -213,6 +216,12 @@ REQUIRED OUTPUT SCHEMA:
     result["time_decay_note"] = theta_note
     result["raw_data"] = options_data
     result["alternatives"] = alternatives
+    # Opposite direction context — pure Python, no Claude
+    opposite_context = get_opposite_direction_context(
+        ticker, strike, days_to_exp, direction
+    )
+    result["opposite_context"] = opposite_context
+    result["opposite_direction"] = "call" if direction.lower() == "put" else "put"
     result["disclaimer"] = "Research only. Not financial advice. All metrics are mathematically calculated."
 
     log_analysis(

@@ -53,7 +53,7 @@
     .step-row.done { opacity: 0.6; color: var(--bull); }
     .step-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 
-    #results-screen { display: none; padding: 28px 32px; flex-direction: column; gap: 20px; max-width: 900px; margin: 0 auto; width: 100%; }
+    #results-screen { display: none; padding: 32px 40px 60px; flex-direction: column; gap: 8px; max-width: 780px; margin: 0 auto; width: 100%; }
     .back-btn { background: transparent; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 8px 14px; cursor: pointer; align-self: flex-start; transition: all 0.15s; }
     .back-btn:hover { border-color: var(--accent); color: var(--accent); }
 
@@ -62,34 +62,36 @@
     .result-type { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
     .result-time { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: auto; }
 
-    .score-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-    .score-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 14px; text-align: center; }
-    .score-label { font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
-    .score-value { font-family: var(--mono); font-size: 13px; font-weight: 500; }
-    .bull { color: var(--bull); } .bear { color: var(--bear); } .neutral { color: var(--warn); }
+    .score-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 16px 0; border-top: 1px solid var(--border); }
+    .score-card { padding: 0 12px; text-align: left; border-left: 2px solid var(--border); }
+    .score-card:first-child { border-left: none; padding-left: 0; }
+    .score-label { font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+    .score-value { font-family: var(--mono); font-size: 14px; font-weight: 500; }
 
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
-    .card-title { font-family: var(--mono); font-size: 10px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
-    .card p { font-size: 14px; line-height: 1.75; color: var(--text); }
+    .card { padding: 24px 0 8px 0; border-top: 1px solid var(--border); }
+    .card-title { font-family: var(--mono); font-size: 10px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 14px; }
+    .card p { font-size: 14px; line-height: 1.8; color: var(--text); max-width: 720px; }
 
     .findings-list { display: flex; flex-direction: column; gap: 8px; }
     .finding-item { display: flex; gap: 10px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 5px; font-size: 13px; line-height: 1.6; }
     .finding-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-top: 6px; flex-shrink: 0; }
     .concern-item { display: flex; gap: 10px; padding: 10px 12px; background: rgba(255,77,106,0.06); border: 1px solid rgba(255,77,106,0.2); border-radius: 5px; font-size: 13px; line-height: 1.6; color: #ffaaaa; }
 
-    .options-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-    .metric-card { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 14px 12px; text-align: center; }
-    .metric-label { font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
-    .metric-value { font-family: var(--mono); font-size: 18px; font-weight: 500; color: var(--text); }
-    .metric-sub { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 3px; }
+    .options-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 8px 0 20px 0; }
+    .metric-card { padding: 0 12px; text-align: left; border-left: 2px solid var(--border); }
+    .metric-card:first-child { border-left: none; padding-left: 0; }
+    .metric-label { font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+    .metric-value { font-family: var(--mono); font-size: 22px; font-weight: 500; color: var(--text); }
+    .metric-sub { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 4px; }
 
-    .signal-list { display: flex; flex-direction: column; gap: 6px; }
-    .signal-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 5px; }
-    .signal-icon { font-size: 14px; width: 20px; text-align: center; }
-    .signal-name { font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; width: 90px; flex-shrink: 0; }
+    .signal-list { display: flex; flex-direction: column; }
+    .signal-row { display: flex; align-items: center; gap: 14px; padding: 11px 0; border-bottom: 1px solid rgba(30,42,56,0.5); background: transparent; border-radius: 0; }
+    .signal-row:last-child { border-bottom: none; }
+    .signal-icon { font-size: 13px; width: 18px; text-align: center; }
+    .signal-name { font-family: var(--mono); font-size: 10px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; width: 90px; flex-shrink: 0; }
     .signal-note { font-size: 13px; color: var(--text); }
 
-    .conflict-banner { background: rgba(255,179,71,0.08); border: 1px solid rgba(255,179,71,0.3); border-radius: 6px; padding: 12px 16px; font-size: 13px; color: var(--warn); display: flex; gap: 10px; align-items: flex-start; }
+    .conflict-banner { border-left: 2px solid var(--warn); padding: 10px 0 10px 16px; font-size: 13px; color: var(--warn); display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; background: transparent; border-radius: 0; }
     .disclaimer { font-family: var(--mono); font-size: 10px; color: var(--muted); padding: 12px; border-top: 1px solid var(--border); text-align: center; }
     .error-banner { background: rgba(255,77,106,0.08); border: 1px solid rgba(255,77,106,0.3); border-radius: 6px; padding: 14px 16px; font-size: 13px; color: #ff8899; font-family: var(--mono); }
   </style>
@@ -263,15 +265,11 @@
     const ticker = document.getElementById('o-ticker').value.trim().toUpperCase();
     const strike = document.getElementById('o-strike').value.trim();
     const days = document.getElementById('o-days').value.trim();
-    // Still an alt if any of the alt values match current input
+    // Only treat as alt if it EXACTLY matches the alt that was clicked
     if (ticker === altTicker && strike === altStrike && days === altDays) return true;
-    // User changed ALL three fields — treat as new input
-    if (ticker !== altTicker && strike !== altStrike && days !== altDays) {
-      lastWasAlt = false;
-      return false;
-    }
-    // Partial change — still treat as alt
-    return true;
+    // Anything else — including the user's original input — is a fresh run
+    lastWasAlt = false;
+    return false;
   }
 
   async function runResearch() {
@@ -356,32 +354,20 @@
     const rows = scenarios.map(a => {
       const edgeColor = a.edge_rating === 'Exceptional' || a.edge_rating === 'Strong' ? 'bull' :
                         a.edge_rating === 'Weak' ? 'bear' : 'neutral';
-      return `
-        <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;
-          border:1px solid var(--border);border-radius:5px;background:var(--bg);">
-          <span style="font-family:var(--mono);font-size:12px;color:var(--text);width:110px">
-            $${a.strike} · ${a.days}d
-          </span>
-          <span style="font-family:var(--mono);font-size:11px;color:var(--muted);flex:1">
-            ${a.historical_probability}% hist prob
-          </span>
-          <span class="score-value ${edgeColor}" style="font-size:11px">
-            ${a.edge_ratio}x ${a.edge_rating}
-          </span>
-        </div>`;
-    }).join('');
-    return `
-      <div style="border-top:1px solid var(--border);padding-top:16px;margin-top:4px">
-        <div style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;
-          text-transform:uppercase;color:var(--muted);margin-bottom:6px">
-          Opposite Direction — For Reference Only
-        </div>
-        <div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:10px">
-          Historical data for a ${dirLabel} position on ${ticker}
-          at equivalent strike distance. Not a suggestion to switch thesis.
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px">${rows}</div>
+      const prob = a.historical_probability != null ? a.historical_probability + '% hist prob' : 'IV-based';
+      return `<div class="signal-row" style="opacity:0.75">
+        <span class="signal-name" style="width:120px">$${a.strike} · ${a.days}d</span>
+        <span class="signal-note" style="flex:1">${prob}</span>
+        <span class="score-value ${edgeColor}" style="font-size:12px;margin-left:auto">${a.edge_ratio}x ${a.edge_rating}</span>
       </div>`;
+    }).join('');
+    return `<div class="card">
+      <div class="card-title">Opposite Direction — Reference Only</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:12px;font-family:var(--mono);">
+        ${dirLabel} data at equivalent strike distance. Not a suggestion to switch thesis.
+      </div>
+      <div class="signal-list">${rows}</div>
+    </div>`;
   }
 
   function buildAlternatives(alternatives, ticker, direction) {
@@ -394,7 +380,7 @@
         onclick="runAlt('${ticker}', ${a.strike}, ${a.days}, '${direction}')">
         ${crown}
         <span class="signal-name" style="width:120px">${label}</span>
-        <span class="signal-note" style="flex:1">${a.historical_probability}% hist prob</span>
+        <span class="signal-note" style="flex:1">${a.historical_probability != null ? a.historical_probability + '% hist prob' : 'IV-based'}</span>
         <span class="score-value ${edgeColor}" style="font-size:12px;margin-left:auto">${a.edge_ratio}x ${a.edge_rating}</span>
         <span style="font-family:var(--mono);font-size:10px;color:var(--accent);margin-left:12px">RUN →</span>
       </div>`;

@@ -111,6 +111,22 @@ def get_options_context(ticker: str, strike: float, days_to_exp: int, direction:
         current_price = strike
         logger.warning(f"No price data for {ticker}, using strike as reference")
 
+    # IPO / first-trade reference — pure Python
+    first_trade_price = None
+    pct_from_first_trade = None
+    trading_days_available = 0
+
+    if not df.empty:
+        try:
+            first_trade_price = round(float(df["Close"].iloc[0]), 2)
+            trading_days_available = len(df)
+            if first_trade_price and first_trade_price > 0:
+                pct_from_first_trade = round(
+                    (current_price - first_trade_price) / first_trade_price * 100, 2
+                )
+        except Exception:
+            pass
+    
     required_move = round(strike - current_price, 2)
     required_move_pct = round((required_move / current_price) * 100, 2) if current_price else 0
 
@@ -203,7 +219,10 @@ def get_options_context(ticker: str, strike: float, days_to_exp: int, direction:
         "implied_vol": implied_vol or 0.0,
         "data_quality": data_quality,
         "data_confidence": data_confidence,
-        "period_used": period_used
+        "period_used": period_used,
+        "first_trade_price": first_trade_price,
+        "pct_from_first_trade": pct_from_first_trade,
+        "trading_days_available": trading_days_available,
     }
 
     logger.info(f"Options context complete for {ticker}: {data_confidence}, prob={historical_probability}%")
@@ -222,7 +241,8 @@ def get_alternative_scenarios(ticker: str, strike: float, days_to_exp: int, dire
     df, _, _ = fetch_best_history(stock, ticker)
 
     if df.empty or len(df) < 30:
-        return []
+        implied_vol = fetch_implied_volatility(stock, ticker)
+        return get_iv_only_alternatives(ticker, strike, days_to_exp, direction, implied_vol or 0)
 
     current_price = fetch_current_price(stock, df)
     if not current_price:
@@ -342,4 +362,227 @@ def get_alternative_scenarios(ticker: str, strike: float, days_to_exp: int, dire
     for s in scenarios[1:]:
         s["best"] = False
 
+    return scenarios[:3]
+
+def get_iv_only_alternatives(ticker: str, strike: float, days_to_exp: int, direction: str, implied_vol: float) -> list:
+    """
+    Generates alternative scenarios using IV math only.
+    Used when there is insufficient price history.
+    """
+    if not implied_vol or implied_vol == 0:
+        return []
+
+    logger.info(f"Generating IV-only alternatives for {ticker}")
+
+    stock = yf.Ticker(ticker)
+    current_price = None
+
+    try:
+        df, _, _ = fetch_best_history(stock, ticker)
+        current_price = fetch_current_price(stock, df)
+    except:
+        pass
+
+    if not current_price:
+        return []
+
+    daily_iv = implied_vol / 100 / np.sqrt(252)
+    scenarios = []
+
+    strike_pcts = [-1.0, -2.0, -3.5, -5.0, -7.0, -10.0, -13.0, -15.0] if direction.lower() == "put" \
+        else [1.0, 2.0, 3.5, 5.0, 7.0, 10.0, 13.0, 15.0]
+
+    alternative_days = [d for d in [7, 10, 14, 21, 30] if d != days_to_exp]
+
+    for pct in strike_pcts:
+        alt_strike = round(current_price * (1 + pct / 100), 2)
+        if alt_strike == strike or alt_strike <= 0:
+            continue
+
+        required_move = alt_strike - current_price
+        required_move_pct = round((required_move / current_price) * 100, 2)
+
+        if abs(required_move_pct) < 0.1:
+            continue
+
+        expected_move = round(daily_iv * np.sqrt(days_to_exp) * 100, 2)
+        edge_ratio = round(expected_move / abs(required_move_pct), 2) if required_move_pct != 0 else 0
+
+        if edge_ratio >= 3.0:
+            edge_rating = "Exceptional"
+        elif edge_ratio >= 2.0:
+            edge_rating = "Strong"
+        elif edge_ratio >= 1.0:
+            edge_rating = "Moderate"
+        else:
+            edge_rating = "Weak"
+
+        scenarios.append({
+            "strike": alt_strike,
+            "days": days_to_exp,
+            "required_move_pct": required_move_pct,
+            "historical_probability": None,
+            "hit_count": 0,
+            "total_windows": 0,
+            "edge_ratio": edge_ratio,
+            "edge_rating": edge_rating,
+            "score": round(edge_ratio * 100, 2),
+            "best": False,
+            "iv_only": True
+        })
+
+    closest_strike = round(current_price * (1 + strike_pcts[1] / 100), 2)
+    for alt_days in alternative_days[:3]:
+        required_move = closest_strike - current_price
+        required_move_pct = round((required_move / current_price) * 100, 2)
+
+        if abs(required_move_pct) < 0.1:
+            continue
+
+        expected_move = round(daily_iv * np.sqrt(alt_days) * 100, 2)
+        edge_ratio = round(expected_move / abs(required_move_pct), 2) if required_move_pct != 0 else 0
+
+        if edge_ratio >= 3.0:
+            edge_rating = "Exceptional"
+        elif edge_ratio >= 2.0:
+            edge_rating = "Strong"
+        elif edge_ratio >= 1.0:
+            edge_rating = "Moderate"
+        else:
+            edge_rating = "Weak"
+
+        exists = any(x["strike"] == closest_strike and x["days"] == alt_days for x in scenarios)
+        if not exists:
+            scenarios.append({
+                "strike": closest_strike,
+                "days": alt_days,
+                "required_move_pct": required_move_pct,
+                "historical_probability": None,
+                "hit_count": 0,
+                "total_windows": 0,
+                "edge_ratio": edge_ratio,
+                "edge_rating": edge_rating,
+                "score": round(edge_ratio * 100, 2),
+                "best": False,
+                "iv_only": True
+            })
+
+    scenarios.sort(key=lambda x: x["score"], reverse=True)
+
+    if not scenarios:
+        return []
+
+    scenarios[0]["best"] = True
+    return scenarios[:3]
+
+def get_opposite_direction_context(ticker: str, strike: float, days_to_exp: int, direction: str) -> list:
+    """
+    Calculates equivalent scenarios for the opposite directional thesis.
+    Pure Python math — no LLM involved.
+    Labeled clearly as reference data only, not a suggestion to switch.
+    """
+    logger.info(f"Calculating opposite direction context for {ticker}")
+
+    opposite = "call" if direction.lower() == "put" else "put"
+
+    stock = yf.Ticker(ticker)
+    df, _, _ = fetch_best_history(stock, ticker)
+
+    if df.empty or len(df) < 30:
+        implied_vol = fetch_implied_volatility(stock, ticker)
+        if not implied_vol:
+            return []
+        current_price = fetch_current_price(stock, df)
+        if not current_price:
+            return []
+        return get_iv_only_alternatives(ticker, strike, days_to_exp, opposite, implied_vol)
+
+    current_price = fetch_current_price(stock, df)
+    if not current_price:
+        return []
+
+    returns = df["Close"].pct_change().dropna()
+    daily_vol = returns.std()
+    closes = df["Close"]
+
+    # Mirror the original strike distance but in opposite direction
+    original_distance_pct = abs((strike - current_price) / current_price * 100)
+
+    # Generate equivalent strikes in opposite direction
+    if opposite == "call":
+        strike_pcts = [
+            original_distance_pct * 0.5,
+            original_distance_pct,
+            original_distance_pct * 1.5,
+            original_distance_pct * 2.0
+        ]
+    else:
+        strike_pcts = [
+            -original_distance_pct * 0.5,
+            -original_distance_pct,
+            -original_distance_pct * 1.5,
+            -original_distance_pct * 2.0
+        ]
+
+    scenarios = []
+
+    for pct in strike_pcts:
+        alt_strike = round(current_price * (1 + pct / 100), 2)
+        if alt_strike <= 0:
+            continue
+
+        required_move = alt_strike - current_price
+        required_move_pct = round((required_move / current_price) * 100, 2)
+
+        if abs(required_move_pct) < 0.1:
+            continue
+
+        hit_count = 0
+        total_windows = 0
+
+        for i in range(len(closes) - days_to_exp):
+            if i + days_to_exp >= len(closes):
+                break
+            start = closes.iloc[i]
+            end = closes.iloc[i + days_to_exp]
+            if start == 0:
+                continue
+            move_pct = ((end - start) / start) * 100
+            total_windows += 1
+
+            if opposite == "call":
+                if move_pct >= required_move_pct:
+                    hit_count += 1
+            else:
+                if move_pct <= required_move_pct:
+                    hit_count += 1
+
+        if total_windows < 20:
+            continue
+
+        hist_prob = round((hit_count / total_windows) * 100, 1)
+        expected_move = round(daily_vol * np.sqrt(days_to_exp) * 100, 2)
+        edge_ratio = round(expected_move / abs(required_move_pct), 2) if required_move_pct != 0 else 0
+
+        if edge_ratio >= 3.0:
+            edge_rating = "Exceptional"
+        elif edge_ratio >= 2.0:
+            edge_rating = "Strong"
+        elif edge_ratio >= 1.0:
+            edge_rating = "Moderate"
+        else:
+            edge_rating = "Weak"
+
+        scenarios.append({
+            "strike": alt_strike,
+            "days": days_to_exp,
+            "direction": opposite,
+            "required_move_pct": required_move_pct,
+            "historical_probability": hist_prob,
+            "edge_ratio": edge_ratio,
+            "edge_rating": edge_rating,
+            "score": round(hist_prob * edge_ratio, 2)
+        })
+
+    scenarios.sort(key=lambda x: x["score"], reverse=True)
     return scenarios[:3]
