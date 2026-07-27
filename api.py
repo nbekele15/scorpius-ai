@@ -4,11 +4,37 @@ from database.db import initialize_db, save_options_brief
 from utils.input_validator import validate_ticker
 from utils.logger import get_logger
 
+import os
+from functools import wraps
+from flask import Response, send_from_directory
+
 app = Flask(__name__)
 CORS(app)
 logger = get_logger(__name__)
 
 initialize_db()
+
+USERS = {
+    "bro": os.getenv("SCORPIUS_PASS_BRO", ""),
+    "homie": os.getenv("SCORPIUS_PASS_HOMIE", "")
+}
+
+def requires_auth(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if request.remote_addr in ("127.0.0.1", "::1"):
+            return f(*args, **kwargs)
+        auth = request.authorization
+        if not auth or not USERS.get(auth.username) or USERS.get(auth.username) != auth.password:
+            return Response('Login required', 401,
+                {'WWW-Authenticate': 'Basic realm="Scorpius AI"'})
+        return f(*args, **kwargs)
+    return decorated
+
+@app.route("/", methods=["GET"])
+@requires_auth
+def serve_frontend():
+    return send_from_directory("frontend", "index.html")
 
 
 def _get_alternatives(result, raw):
@@ -28,11 +54,13 @@ def _get_alternatives(result, raw):
 
 
 @app.route("/health", methods=["GET"])
+@requires_auth
 def health():
     return jsonify({"status": "ok", "message": "Scorpius AI API running"})
 
 
 @app.route("/analyze", methods=["POST"])
+@requires_auth
 def analyze():
     try:
         data = request.get_json()
@@ -72,6 +100,7 @@ def analyze():
 
 
 @app.route("/options", methods=["POST"])
+@requires_auth
 def options():
     try:
         data = request.get_json()
@@ -122,7 +151,6 @@ def options():
                 "key_conflict": result["key_conflict"],
                 "alternatives": [] if is_alt else _get_alternatives(result, raw),
                 "opposite_context": [] if is_alt else result.get("opposite_context", []),
-                "opposite_context": result.get("opposite_context", []),
                 "opposite_direction": result.get("opposite_direction", "")
             },
             "agent_scores": {
@@ -142,6 +170,7 @@ def options():
 
 
 @app.route("/history", methods=["GET"])
+@requires_auth
 def history():
     try:
         from database.db import get_recent_analyses, get_recent_options_briefs
