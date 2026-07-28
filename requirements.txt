@@ -2,3 +2,7 @@ anthropic
 yfinance
 pydantic
 python-dotenv
+flask
+flask-cors
+pandas
+numpy

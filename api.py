@@ -15,8 +15,8 @@ logger = get_logger(__name__)
 initialize_db()
 
 USERS = {
-    "bro": os.getenv("SCORPIUS_PASS_BRO", ""),
-    "homie": os.getenv("SCORPIUS_PASS_HOMIE", "")
+    "user1": os.getenv("SCORPIUS_PASS_USER1", ""),
+    "user2": os.getenv("SCORPIUS_PASS_USER2", "")
 }
 
 def requires_auth(f):
@@ -213,4 +213,4 @@ if __name__ == "__main__":
     print("  Scorpius AI — Financial Research API")
     print("  Running on http://localhost:5000")
     print("="*50 + "\n")
-    app.run(debug=True, port=5000)
+    app.run(host="0.0.0.0", debug=False, port=5000)
