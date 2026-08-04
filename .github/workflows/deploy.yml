@@ -1,0 +1,23 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches: [master]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ec2-user
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            cd ~/financial-agent
+            git pull
+            sudo docker build -t scorpius-ai .
+            sudo docker stop scorpius || true
+            sudo docker rm scorpius || true
+            sudo docker run -d --name scorpius --restart unless-stopped -p 5000:5000 --env-file .env scorpius-ai
