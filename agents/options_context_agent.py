@@ -3,7 +3,7 @@ from datetime import datetime
 import anthropic
 
 from config import ANTHROPIC_API_KEY, MODEL
-from tools.options_tools import get_options_context, get_alternative_scenarios, get_opposite_direction_context
+from tools.options_tools import get_options_context, get_alternative_scenarios, get_opposite_direction_context, get_sell_side_context
 from utils.logger import get_logger
 from utils.input_validator import validate_ticker
 from utils.audit_log import log_analysis
@@ -13,12 +13,17 @@ logger = get_logger(__name__)
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
 
 
-def run_options_agent(ticker: str, strike: float, days_to_exp: int, direction: str, other_agents: dict = None) -> dict:
+def run_options_agent(ticker: str, strike: float, days_to_exp: int, direction: str, other_agents: dict = None, action: str = "buy") -> dict:
     ticker = validate_ticker(ticker)
-    logger.info(f"Running options agent for {ticker} ${strike} {direction} {days_to_exp}d")
+    action = (action or "buy").strip().lower()
+    is_sell = action == "sell"
+    logger.info(f"Running options agent for {ticker} ${strike} {action} {direction} {days_to_exp}d")
 
-    # Step 1: get options data
-    options_data = get_options_context(ticker, strike, days_to_exp, direction)
+    # Step 1: get options data — buy or sell side
+    if is_sell:
+        options_data = get_sell_side_context(ticker, strike, days_to_exp, direction)
+    else:
+        options_data = get_options_context(ticker, strike, days_to_exp, direction)
 
     # Step 2: get alternative scenarios
     alternatives = get_alternative_scenarios(
@@ -38,102 +43,144 @@ def run_options_agent(ticker: str, strike: float, days_to_exp: int, direction: s
     rsi_val = other_agents.get("technical", {}).get("rsi_value", 50) if other_agents else 50
     rsi_interp = other_agents.get("technical", {}).get("rsi_interpretation", "") if other_agents else ""
 
-    # Signal score — pure Python
     signal_count = 0
 
-    if (is_put and "bear" in sentiment_score.lower()) or (is_call and "bull" in sentiment_score.lower()):
+    # For a SELLER the winning condition inverts:
+    # short put profits when price does NOT fall, short call when it does NOT rise.
+    if is_sell:
+        wants_bearish = is_call
+        wants_bullish = is_put
+    else:
+        wants_bearish = is_put
+        wants_bullish = is_call
+
+    stance = "short" if is_sell else "long"
+    position_label = f"{stance} {direction.lower()}"
+
+    if (wants_bearish and "bear" in sentiment_score.lower()) or (wants_bullish and "bull" in sentiment_score.lower()):
         signal_count += 1
         sentiment_aligned = True
-        sentiment_note = f"{sentiment_score} sentiment aligns with {direction} direction"
+        sentiment_note = f"{sentiment_score} sentiment supports the {position_label} position"
     else:
         sentiment_aligned = False
-        sentiment_note = f"{sentiment_score} sentiment does not support {direction} direction"
+        sentiment_note = f"{sentiment_score} sentiment does not support the {position_label} position"
 
-    if (is_put and "bear" in technical_rating.lower()) or (is_call and "bull" in technical_rating.lower()):
+    if (wants_bearish and "bear" in technical_rating.lower()) or (wants_bullish and "bull" in technical_rating.lower()):
         signal_count += 1
         technical_aligned = True
-        technical_note = f"Bearish technicals align with {direction} direction, RSI {rsi_val} — {rsi_interp}"
+        technical_note = f"{technical_rating} technicals support the {position_label} position, RSI {rsi_val} — {rsi_interp}"
     else:
         technical_aligned = False
-        technical_note = f"{technical_rating} technicals do not support {direction} direction, RSI {rsi_val} — {rsi_interp}"
+        technical_note = f"{technical_rating} technicals do not support the {position_label} position, RSI {rsi_val} — {rsi_interp}"
 
-    if (is_put and "risk-off" in macro_env.lower()) or (is_call and "risk-on" in macro_env.lower()):
+    if (wants_bearish and "risk-off" in macro_env.lower()) or (wants_bullish and "risk-on" in macro_env.lower()):
         signal_count += 1
         macro_aligned = True
-        macro_note = f"{macro_env} macro environment supports {direction} direction"
+        macro_note = f"{macro_env} macro environment supports the {position_label} position"
     else:
         macro_aligned = False
-        macro_note = f"{macro_env} macro environment does not support {direction} direction"
+        macro_note = f"{macro_env} macro environment does not support the {position_label} position"
 
-    # Risk — always neutral for direction
+    # Volatility: buyers need movement, sellers need stillness
     risk_aligned = False
-    risk_note = f"{risk_rating} risk rating — volatility {options_data.get('vol_30d', 0)}% favors movement but not direction"
+    if is_sell:
+        risk_note = f"{risk_rating} risk rating — volatility {options_data.get('vol_30d', 0)}% raises both premium collected and assignment odds"
+    else:
+        risk_note = f"{risk_rating} risk rating — volatility {options_data.get('vol_30d', 0)}% favors movement but not direction"
 
-    # RSI directional signal
     try:
         rsi_num = float(rsi_val) if rsi_val else 50
-        if is_put and rsi_num > 65:
+        if wants_bearish and rsi_num > 65:
             signal_count += 1
             rsi_aligned = True
-            rsi_note = f"RSI {rsi_num} overbought — supports downside put thesis"
-        elif is_call and rsi_num < 35:
+            rsi_note = f"RSI {rsi_num} overbought — supports the {position_label} thesis"
+        elif wants_bullish and rsi_num < 35:
             signal_count += 1
             rsi_aligned = True
-            rsi_note = f"RSI {rsi_num} oversold — supports upside call thesis"
-        elif is_put and rsi_num < 35:
+            rsi_note = f"RSI {rsi_num} oversold — supports the {position_label} thesis"
+        elif wants_bearish and rsi_num < 35:
             rsi_aligned = False
-            rsi_note = f"RSI {rsi_num} oversold — potential bounce conflicts with put thesis"
-        elif is_call and rsi_num > 65:
+            rsi_note = f"RSI {rsi_num} oversold — bounce risk conflicts with the {position_label} thesis"
+        elif wants_bullish and rsi_num > 65:
             rsi_aligned = False
-            rsi_note = f"RSI {rsi_num} overbought — potential pullback conflicts with call thesis"
+            rsi_note = f"RSI {rsi_num} overbought — pullback risk conflicts with the {position_label} thesis"
         else:
             rsi_aligned = False
-            rsi_note = f"RSI {rsi_num} neutral — no directional bias for {direction}"
+            rsi_note = f"RSI {rsi_num} neutral — no directional bias for the {position_label} position"
     except:
         rsi_aligned = False
+        rsi_num = 50
         rsi_note = "RSI unavailable"
 
-    direction_label = "Bearish" if is_put else "Bullish"
+    direction_label = "Bearish" if wants_bearish else "Bullish"
     signal_score = f"{signal_count}/5 {direction_label}"
 
-    # Edge ratio — pure Python
     expected = options_data.get("expected_move_pct", 0)
     required = abs(options_data.get("required_move_pct", 1))
-    edge_ratio = round(expected / required, 2) if required != 0 else 0
 
-    if edge_ratio >= 3.0:
-        edge_rating = "Exceptional"
-    elif edge_ratio >= 2.0:
-        edge_rating = "Strong"
-    elif edge_ratio >= 1.0:
-        edge_rating = "Moderate"
+    if is_sell:
+        # Seller edge: how far the strike sits BEYOND the expected move
+        edge_ratio = round(required / expected, 2) if expected != 0 else 0
+        if edge_ratio >= 2.5:
+            edge_rating = "Deep Buffer"
+        elif edge_ratio >= 1.5:
+            edge_rating = "Comfortable Buffer"
+        elif edge_ratio >= 1.0:
+            edge_rating = "Thin Buffer"
+        else:
+            edge_rating = "Inside Expected Move"
     else:
-        edge_rating = "Weak"
+        edge_ratio = round(expected / required, 2) if required != 0 else 0
+        if edge_ratio >= 3.0:
+            edge_rating = "Exceptional"
+        elif edge_ratio >= 2.0:
+            edge_rating = "Strong"
+        elif edge_ratio >= 1.0:
+            edge_rating = "Moderate"
+        else:
+            edge_rating = "Weak"
 
     # Key conflict — Python identifies
     conflicts = []
-    if is_put and rsi_num < 35:
-        conflicts.append(f"RSI {rsi_num} oversold creates bounce risk opposing put thesis")
-    if is_call and rsi_num > 65:
-        conflicts.append(f"RSI {rsi_num} overbought creates pullback risk opposing call thesis")
-    if is_put and "risk-on" in macro_env.lower():
-        conflicts.append(f"Risk-On macro environment opposes bearish put thesis")
-    if is_call and "risk-off" in macro_env.lower():
-        conflicts.append(f"Risk-Off macro environment opposes bullish call thesis")
-    if edge_ratio < 1.0:
-        conflicts.append(f"Required move {required}% exceeds expected move {expected}% — unfavorable edge")
+    if wants_bearish and rsi_num < 35:
+        conflicts.append(f"RSI {rsi_num} oversold creates bounce risk opposing the {position_label} thesis")
+    if wants_bullish and rsi_num > 65:
+        conflicts.append(f"RSI {rsi_num} overbought creates pullback risk opposing the {position_label} thesis")
+    if wants_bearish and "risk-on" in macro_env.lower():
+        conflicts.append(f"Risk-On macro environment opposes the {position_label} thesis")
+    if wants_bullish and "risk-off" in macro_env.lower():
+        conflicts.append(f"Risk-Off macro environment opposes the {position_label} thesis")
+
+    if is_sell:
+        if edge_ratio < 1.0:
+            conflicts.append(f"Strike sits {required}% away, inside the {expected}% expected move — elevated assignment exposure")
+        if options_data.get("assignment_risk") == "High":
+            conflicts.append(f"Assignment probability of {options_data.get('assignment_probability')}% is elevated")
+        if direction.lower() == "call":
+            conflicts.append("Short call carries undefined upside loss exposure")
+    else:
+        if edge_ratio < 1.0:
+            conflicts.append(f"Required move {required}% exceeds expected move {expected}% — unfavorable edge")
 
     key_conflict = conflicts[0] if conflicts else "None"
 
-    # Theta decay note — Python calculates
-    if days_to_exp <= 7:
-        theta_note = f"{days_to_exp} days to expiration — theta decay is severe, position requires immediate movement"
-    elif days_to_exp <= 14:
-        theta_note = f"{days_to_exp} days to expiration — theta decay accelerating, movement needed within first week"
-    elif days_to_exp <= 21:
-        theta_note = f"{days_to_exp} days to expiration — moderate theta burn, decay accelerates in final week"
+    # Theta decay — works FOR the seller, AGAINST the buyer
+    if is_sell:
+        if days_to_exp <= 7:
+            theta_note = f"{days_to_exp} days to expiration — rapid theta decay works in favor of the premium seller"
+        elif days_to_exp <= 21:
+            theta_note = f"{days_to_exp} days to expiration — theta decay accelerating in the seller's favor, with decay steepest in the final week"
+        else:
+            theta_note = f"{days_to_exp} days to expiration — slower initial theta accrual, acceleration begins around day {days_to_exp - 7}"
     else:
-        theta_note = f"{days_to_exp} days to expiration — manageable theta decay, acceleration begins around day {days_to_exp - 7}"
+        if days_to_exp <= 7:
+            theta_note = f"{days_to_exp} days to expiration — theta decay is severe, position requires immediate movement"
+        elif days_to_exp <= 14:
+            theta_note = f"{days_to_exp} days to expiration — theta decay accelerating, movement needed within first week"
+        elif days_to_exp <= 21:
+            theta_note = f"{days_to_exp} days to expiration — moderate theta burn, decay accelerates in final week"
+        else:
+            theta_note = f"{days_to_exp} days to expiration — manageable theta decay, acceleration begins around day {days_to_exp - 7}"
 
     # Step 4: build rigid payload
     payload = {
@@ -141,6 +188,8 @@ def run_options_agent(ticker: str, strike: float, days_to_exp: int, direction: s
         "current_price": options_data["current_price"],
         "strike": strike,
         "direction": direction,
+        "action": action,
+        "position_type": f"{stance}_{direction.lower()}",
         "days_to_exp": days_to_exp,
         "required_move_pct": options_data["required_move_pct"],
         "expected_move_pct": expected,
@@ -160,6 +209,12 @@ def run_options_agent(ticker: str, strike: float, days_to_exp: int, direction: s
         "first_trade_price": options_data.get("first_trade_price"),
         "pct_from_first_trade": options_data.get("pct_from_first_trade"),
         "trading_days_available": options_data.get("trading_days_available"),
+        "assignment_probability": options_data.get("assignment_probability"),
+        "expire_worthless_probability": options_data.get("expire_worthless_probability"),
+        "credit_received": options_data.get("credit_received"),
+        "breakeven_price": options_data.get("breakeven_price"),
+        "assignment_risk": options_data.get("assignment_risk"),
+        "loss_profile": options_data.get("loss_profile"),
         "signals": {
             "sentiment": {"aligned": sentiment_aligned, "note": sentiment_note},
             "technical": {"aligned": technical_aligned, "note": technical_note},
@@ -173,8 +228,13 @@ def run_options_agent(ticker: str, strike: float, days_to_exp: int, direction: s
     with open("prompts/formatter_prompt.txt", "r") as f:
         system_prompt = f.read()
 
+    if is_sell:
+        bottom_line_spec = "3 sentences max. State the signal score, the credit received and breakeven if available, the probability the option expires worthless, and where the strike sits relative to the expected move."
+    else:
+        bottom_line_spec = "3 sentences max. State signal score, compare required vs expected move with exact numbers, give clear verdict on setup strength."
+
     output_schema = """{
-  "bottom_line": "3 sentences max. State signal score, compare required vs expected move with exact numbers, give clear verdict on setup strength.",
+  "bottom_line": "%s",
   "signal_breakdown": {
     "sentiment": {"aligned": true/false, "note": "exact note from payload"},
     "technical": {"aligned": true/false, "note": "exact note from payload"},
@@ -182,9 +242,10 @@ def run_options_agent(ticker: str, strike: float, days_to_exp: int, direction: s
     "risk": {"aligned": true/false, "note": "exact note from payload"},
     "rsi": {"aligned": true/false, "note": "exact note from payload"}
   }
-}"""
+}""" % bottom_line_spec
 
     user_message = f"""Format this pre-calculated options data into the required JSON structure.
+This is a {position_label.upper()} position — the trader is {"SELLING" if is_sell else "BUYING"} this contract.
 All scores, ratings, signal alignments, and notes are mathematically determined — use them exactly as provided.
 The signal_breakdown notes must be taken directly from the signals field in the payload.
 Do not add external analysis. Format only.
@@ -205,7 +266,15 @@ REQUIRED OUTPUT SCHEMA:
     raw_text = response.content[0].text.strip()
     raw_text = raw_text.replace("```json", "").replace("```", "").strip()
     raw_text = validate_output(raw_text, context=f"options_agent_{ticker}")
-    result = json.loads(raw_text)
+
+    try:
+        result = json.loads(raw_text)
+    except Exception as e:
+        logger.error(f"Options agent JSON parse failed for {ticker}: {e}")
+        result = {
+            "bottom_line": f"{signal_score}. Strike sits {required}% away versus a {expected}% expected move over {days_to_exp} days.",
+            "signal_breakdown": payload["signals"]
+        }
 
     # Override ALL scores with Python calculated values
     result["signal_score"] = signal_score
@@ -214,8 +283,16 @@ REQUIRED OUTPUT SCHEMA:
     result["edge_rating"] = edge_rating
     result["key_conflict"] = key_conflict
     result["time_decay_note"] = theta_note
+    result["action"] = action
+    result["position_type"] = f"{stance}_{direction.lower()}"
+    result["credit_received"] = options_data.get("credit_received")
+    result["breakeven_price"] = options_data.get("breakeven_price")
+    result["assignment_risk"] = options_data.get("assignment_risk")
+    result["expire_worthless_probability"] = options_data.get("expire_worthless_probability")
+    result["loss_profile"] = options_data.get("loss_profile")
     result["raw_data"] = options_data
     result["alternatives"] = alternatives
+
     # Opposite direction context — pure Python, no Claude
     opposite_context = get_opposite_direction_context(
         ticker, strike, days_to_exp, direction
@@ -230,36 +307,50 @@ REQUIRED OUTPUT SCHEMA:
         analysis=json.dumps(result, default=str)
     )
 
-    logger.info(f"Options agent complete for {ticker}")
+    logger.info(f"Options agent complete for {ticker} ({position_label})")
     return result
 
 
 def print_options_brief(result: dict):
     raw = result["raw_data"]
     sb = result["signal_breakdown"]
+    action = result.get("action", "buy").upper()
 
     print("\n" + "="*60)
-    print(f"OPTIONS BRIEF: {raw['ticker']} ${raw['strike']} {raw['direction'].upper()} {raw['days_to_exp']}d")
+    print(f"OPTIONS BRIEF: {action} {raw['ticker']} ${raw['strike']} {raw['direction'].upper()} {raw['days_to_exp']}d")
     print(f"Current Price: ${raw['current_price']}")
     print("="*60)
     print(f"\nSIGNAL SCORE:   {result['signal_score']}")
-    print(f"HIST. PROB:     {result['historical_probability']}")
+    prob_label = "ASSIGNMENT PROB" if result.get("action") == "sell" else "HIST. PROB"
+    print(f"{prob_label:<15} {result['historical_probability']}")
     print(f"MOVE NEEDED:    {raw['required_move_pct']}%  vs {raw['expected_move_pct']}% expected")
     print(f"EDGE RATIO:     {result['edge_ratio']}  ({result['edge_rating']})")
+
+    if result.get("action") == "sell":
+        print(f"CREDIT:         ${result.get('credit_received')}")
+        print(f"BREAKEVEN:      ${result.get('breakeven_price')}")
+        print(f"EXPIRE WORTHLESS: {result.get('expire_worthless_probability')}%")
+        print(f"ASSIGNMENT RISK:  {result.get('assignment_risk')}")
+
     print("\n" + "-"*60)
     print("BOTTOM LINE:")
     print(result['bottom_line'])
     print("\n" + "-"*60)
     print("SIGNAL BREAKDOWN:")
     for name, sig in sb.items():
-        icon = "✓" if sig["aligned"] else "⚠️ "
-        print(f"  {icon}  {name:<12} → {sig['note']}")
+        icon = "OK " if sig["aligned"] else "!! "
+        print(f"  {icon} {name:<12} -> {sig['note']}")
     print("\n" + "-"*60)
     print("TIME DECAY:")
     print(f"  {result['time_decay_note']}")
+
+    if result.get("loss_profile"):
+        print("\nLOSS PROFILE:")
+        print(f"  {result['loss_profile']}")
+
     if result['key_conflict'] and result['key_conflict'].lower() != "none":
         print("\n" + "-"*60)
-        print(f"⚠️  KEY CONFLICT: {result['key_conflict']}")
+        print(f"!! KEY CONFLICT: {result['key_conflict']}")
     print("\n" + "="*60)
     print(result['disclaimer'])
     print("="*60)
@@ -267,6 +358,7 @@ def print_options_brief(result: dict):
 
 if __name__ == "__main__":
     ticker = input("Ticker: ").strip()
+    action = input("Action (buy/sell): ").strip().lower() or "buy"
     strike = float(input("Strike price: $"))
     days = int(input("Days to expiration: "))
     direction = input("Direction (put/call): ").strip().lower()
@@ -276,5 +368,5 @@ if __name__ == "__main__":
     full_analysis = run_full_analysis(ticker)
 
     print("Running options context analysis...")
-    result = run_options_agent(ticker, strike, days, direction, other_agents=full_analysis)
+    result = run_options_agent(ticker, strike, days, direction, other_agents=full_analysis, action=action)
     print_options_brief(result)

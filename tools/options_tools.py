@@ -1,4 +1,5 @@
 import yfinance as yf
+from datetime import datetime, date
 import numpy as np
 import pandas as pd
 from utils.logger import get_logger
@@ -586,3 +587,175 @@ def get_opposite_direction_context(ticker: str, strike: float, days_to_exp: int,
 
     scenarios.sort(key=lambda x: x["score"], reverse=True)
     return scenarios[:3]
+
+def get_option_premium(ticker: str, strike: float, days_to_exp: int, direction: str) -> dict:
+    """
+    Pulls real bid/ask/last premium for a specific contract from the options chain.
+    Finds the expiration closest to days_to_exp and the strike closest to requested.
+    Pure Python — no LLM.
+    """
+    clean_direction = direction.strip().lower()
+    logger.info(f"Fetching premium for {ticker} ${strike} {clean_direction} {days_to_exp}d")
+
+    result = {
+        "premium_available": False,
+        "bid": None,
+        "ask": None,
+        "last_price": None,
+        "mid_price": None,
+        "actual_strike": None,
+        "actual_expiration": None,
+        "actual_days_to_exp": None,
+        "open_interest": None,
+        "volume": None,
+        "contract_iv": None
+    }
+
+    try:
+        stock = yf.Ticker(ticker)
+        expirations = stock.options
+        if not expirations:
+            logger.warning(f"No expirations available for {ticker}")
+            return result
+
+        today = date.today()
+        best_exp = None
+        best_diff = None
+
+        for exp in expirations:
+            try:
+                exp_date = datetime.strptime(exp, "%Y-%m-%d").date()
+                diff = abs((exp_date - today).days - days_to_exp)
+                if best_diff is None or diff < best_diff:
+                    best_diff = diff
+                    best_exp = exp
+            except Exception:
+                continue
+
+        if not best_exp:
+            return result
+
+        exp_date = datetime.strptime(best_exp, "%Y-%m-%d").date()
+        actual_days = (exp_date - today).days
+
+        chain = stock.option_chain(best_exp)
+        df = chain.puts if clean_direction == "put" else chain.calls
+
+        if df is None or df.empty:
+            logger.warning(f"Empty {clean_direction} chain for {ticker} {best_exp}")
+            return result
+
+        df = df.copy()
+        df["strike_diff"] = (df["strike"] - strike).abs()
+        row = df.sort_values("strike_diff").iloc[0]
+
+        def safe_num(val):
+            try:
+                f = float(val)
+                return round(f, 4) if f == f else None
+            except Exception:
+                return None
+
+        bid = safe_num(row.get("bid"))
+        ask = safe_num(row.get("ask"))
+        last = safe_num(row.get("lastPrice"))
+        iv_val = safe_num(row.get("impliedVolatility"))
+
+        mid = None
+        if bid is not None and ask is not None and bid > 0 and ask > 0:
+            mid = round((bid + ask) / 2, 2)
+        elif last is not None and last > 0:
+            mid = round(last, 2)
+
+        result.update({
+            "premium_available": mid is not None,
+            "bid": bid,
+            "ask": ask,
+            "last_price": last,
+            "mid_price": mid,
+            "actual_strike": safe_num(row.get("strike")),
+            "actual_expiration": best_exp,
+            "actual_days_to_exp": actual_days,
+            "open_interest": safe_num(row.get("openInterest")),
+            "volume": safe_num(row.get("volume")),
+            "contract_iv": round(iv_val * 100, 2) if iv_val is not None else None
+        })
+
+        logger.info(f"Premium found for {ticker}: strike ${result['actual_strike']}, mid ${mid}, exp {best_exp}")
+
+    except Exception as e:
+        logger.warning(f"Could not fetch premium for {ticker}: {e}")
+
+    return result
+
+def get_sell_side_context(ticker: str, strike: float, days_to_exp: int, direction: str) -> dict:
+    """
+    Calculates context for SELLING an option (short put / short call).
+    Seller profits when price does NOT reach the strike.
+    Pure Python — no LLM.
+    """
+    clean_direction = direction.strip().lower()
+    logger.info(f"Calculating sell-side context for {ticker} ${strike} short {clean_direction} {days_to_exp}d")
+
+    base = get_options_context(ticker, strike, days_to_exp, clean_direction)
+    premium = get_option_premium(ticker, strike, days_to_exp, clean_direction)
+
+    hit_prob = base.get("historical_probability") or 0
+    expected = base.get("expected_move_pct") or 0
+    required = abs(base.get("required_move_pct") or 0)
+    total_windows = base.get("total_windows", 0)
+
+# Cap at 99.9 — never present a probability as a certainty
+    keep_premium_prob = min(99.9, round(100 - hit_prob, 1)) if total_windows > 0 else None    
+    safety_ratio = round(required / expected, 2) if expected != 0 else None
+
+    if safety_ratio is None:
+        safety_rating = "Unknown (No Data)"
+    elif safety_ratio >= 2.5:
+        safety_rating = "Deep Buffer"
+    elif safety_ratio >= 1.5:
+        safety_rating = "Comfortable Buffer"
+    elif safety_ratio >= 1.0:
+        safety_rating = "Thin Buffer"
+    else:
+        safety_rating = "Inside Expected Move"
+
+    if total_windows == 0:
+        assignment_risk = "Unknown (No Data)"
+    elif hit_prob >= 40:
+        assignment_risk = "High"
+    elif hit_prob >= 20:
+        assignment_risk = "Moderate"
+    elif hit_prob >= 5:
+        assignment_risk = "Low"
+    else:
+        assignment_risk = "Minimal"
+
+    mid = premium.get("mid_price")
+    credit_per_contract = round(mid * 100, 2) if mid else None
+
+    if clean_direction == "call":
+        loss_profile = "Undefined — a naked short call has no capped upside loss"
+        breakeven = round(strike + mid, 2) if mid else None
+    else:
+        max_loss = round(strike * 100, 2)
+        loss_profile = f"Defined — maximum loss if price goes to zero is ${max_loss} per contract less premium received"
+        breakeven = round(strike - mid, 2) if mid else None
+
+    result = dict(base)
+    result.update({
+        "position_type": f"short_{clean_direction}",
+        "assignment_probability": hit_prob,
+        "expire_worthless_probability": keep_premium_prob,
+        "safety_ratio": safety_ratio,
+        "safety_rating": safety_rating,
+        "assignment_risk": assignment_risk,
+        "loss_profile": loss_profile,
+        "credit_received": credit_per_contract,
+        "breakeven_price": breakeven,
+        "premium_data": premium,
+        "breakeven_note": f"Strike sits {required}% away versus a {expected}% expected move over {days_to_exp} days"
+    })
+
+    logger.info(f"Sell-side context complete for {ticker}: {safety_rating}, assignment risk {assignment_risk}")
+    return result
