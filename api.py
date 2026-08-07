@@ -113,7 +113,11 @@ def options():
 
         days = int(data.get("days"))
         direction = data.get("direction", "put").lower()
+        action = data.get("action", "buy").strip().lower()
         is_alt = data.get("is_alt", False)
+
+        if action not in ["buy", "sell"]:
+            return jsonify({"success": False, "error": "Action must be buy or sell"}), 400
 
         if direction not in ["put", "call"]:
             return jsonify({"success": False, "error": "Direction must be put or call"}), 400
@@ -124,7 +128,7 @@ def options():
         from agents.options_context_agent import run_options_agent
 
         results = run_full_analysis(ticker)
-        result = run_options_agent(ticker, strike, days, direction, other_agents=results)
+        result = run_options_agent(ticker, strike, days, direction, other_agents=results, action=action)
 
         raw = result["raw_data"]
         save_options_brief(ticker, result, raw)
@@ -135,6 +139,7 @@ def options():
             "contract": {
                 "strike": raw["strike"],
                 "direction": raw["direction"],
+                "action": action,
                 "days_to_exp": raw["days_to_exp"],
                 "current_price": raw["current_price"],
                 "required_move_pct": raw["required_move_pct"],
@@ -149,6 +154,11 @@ def options():
                 "signal_breakdown": result["signal_breakdown"],
                 "time_decay_note": result["time_decay_note"],
                 "key_conflict": result["key_conflict"],
+                "credit_received": result.get("credit_received"),
+                "breakeven_price": result.get("breakeven_price"),
+                "assignment_risk": result.get("assignment_risk"),
+                "expire_worthless_probability": result.get("expire_worthless_probability"),
+                "loss_profile": result.get("loss_profile"),
                 "alternatives": [] if is_alt else _get_alternatives(result, raw),
                 "opposite_context": [] if is_alt else result.get("opposite_context", []),
                 "opposite_direction": result.get("opposite_direction", "")

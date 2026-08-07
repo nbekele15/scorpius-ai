@@ -242,11 +242,11 @@
   </div>
 
   <div class="tab-bar" role="tablist">
-    <button class="tab-btn active" role="tab" onclick="switchTab('research', this)">Research Brief</button>
-    <button class="tab-btn" role="tab" onclick="switchTab('options', this)">Options Context</button>
+    <button class="tab-btn active" role="tab" onclick="switchTab('options', this)">Options Context</button>
+    <button class="tab-btn" role="tab" onclick="switchTab('research', this)">Research Brief</button>
   </div>
 
-  <div class="form-panel active" id="panel-research">
+  <div class="form-panel" id="panel-research">
     <div>
       <label for="r-ticker">Stock Ticker</label>
       <input id="r-ticker" class="ticker-input" type="text" maxlength="6" placeholder="AAPL" autocomplete="off" spellcheck="false" />
@@ -256,12 +256,28 @@
     <button class="btn-primary" id="r-btn" onclick="runResearch()">Run Analysis →</button>
   </div>
 
-  <div class="form-panel" id="panel-options">
+  <div class="form-panel active" id="panel-options">
     <div>
       <label for="o-ticker">Stock Ticker</label>
       <input id="o-ticker" class="ticker-input" type="text" maxlength="6" placeholder="AAPL" autocomplete="off" spellcheck="false" />
       <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:6px;opacity:0.8;">The exchange symbol for the stock — like AAPL or TSLA</div>
       <div class="field-error" id="o-error">Enter a valid ticker (1–6 letters)</div>
+    </div>
+    <div class="inline-row">
+      <div>
+        <label for="o-action">Action</label>
+        <select id="o-action">
+          <option value="buy">Buy — Pay Premium</option>
+          <option value="sell">Sell — Collect Premium</option>
+        </select>
+      </div>
+      <div>
+        <label for="o-direction">Direction</label>
+        <select id="o-direction">
+          <option value="put">Put — Bearish</option>
+          <option value="call">Call — Bullish</option>
+        </select>
+      </div>
     </div>
     <div class="inline-row">
       <div>
