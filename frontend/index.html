@@ -4,6 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Scorpius AI</title>
+  <script>
+    // Apply saved theme (or OS preference) before first paint to avoid a flash
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('scorpius-theme'); } catch (e) {}
+      var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -14,12 +23,33 @@
       --bull: #00C48C; --bear: #FF4D6A; --warn: #FFB347;
       --text: #E8EDF2; --muted: #5A7080; --muted-2: #3D5062;
       --mono: 'IBM Plex Mono', monospace; --sans: 'IBM Plex Sans', sans-serif;
+      --header-bg: rgba(7,11,17,0.85); --hero-glow: rgba(0,212,255,0.05);
+      --on-accent: #001018;
+      --bear-tint: rgba(255,77,106,0.05); --bear-tint-2: rgba(255,77,106,0.07); --bear-line: rgba(255,77,106,0.22);
+      --concern-text: #ffb3bd; --error-text: #ff8899;
+      --antares-glow: rgba(255,107,74,0.8);
+      color-scheme: dark;
+    }
+    /* Light theme: same hues, darkened so text and accents meet WCAG AA (4.5:1) on light surfaces */
+    :root[data-theme="light"] {
+      --bg: #F4F7FA; --surface: #FFFFFF; --surface-2: #EDF2F6; --border: #D3DDE6; --border-soft: rgba(211,221,230,0.7);
+      --accent: #007A99; --accent-dim: rgba(0,122,153,0.10); --accent-glow: rgba(0,122,153,0.28);
+      --antares: #E0462A;
+      --bull: #007A55; --bear: #D12A48; --warn: #A85F00;
+      --text: #0E1620; --muted: #52687A; --muted-2: #A3B3C0;
+      --header-bg: rgba(244,247,250,0.85); --hero-glow: rgba(0,122,153,0.07);
+      --on-accent: #FFFFFF;
+      --bear-tint: rgba(209,42,72,0.05); --bear-tint-2: rgba(209,42,72,0.06); --bear-line: rgba(209,42,72,0.28);
+      --concern-text: #9E1F36; --error-text: #B0243D;
+      --antares-glow: rgba(224,70,42,0.5);
+      color-scheme: light;
     }
     html { scroll-behavior: smooth; }
     body {
       background: var(--bg); color: var(--text); font-family: var(--sans);
       min-height: 100vh; font-size: 14px; line-height: 1.6;
-      background-image: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(0,212,255,0.05), transparent);
+      background-image: radial-gradient(ellipse 80% 50% at 50% -10%, var(--hero-glow), transparent);
+      transition: background-color 0.25s, color 0.25s;
     }
 
     ::selection { background: var(--accent-dim); color: var(--accent); }
@@ -27,8 +57,21 @@
     header {
       border-bottom: 1px solid var(--border); padding: 16px 32px;
       display: flex; align-items: center; gap: 12px;
-      backdrop-filter: blur(8px); position: sticky; top: 0; background: rgba(7,11,17,0.85); z-index: 10;
+      backdrop-filter: blur(8px); position: sticky; top: 0; background: var(--header-bg); z-index: 10;
+      transition: background-color 0.25s, border-color 0.25s;
     }
+    .theme-toggle {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      cursor: pointer; transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    .theme-toggle:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+    .theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .theme-toggle svg { width: 15px; height: 15px; }
+    .theme-toggle .icon-sun { display: none; }
+    :root[data-theme="light"] .theme-toggle .icon-sun { display: block; }
+    :root[data-theme="light"] .theme-toggle .icon-moon { display: none; }
     .logo-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent-glow), 0 0 3px var(--accent); flex-shrink: 0; animation: pulse 3s ease-in-out infinite; }
     @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.55; } }
     header h1 { font-family: var(--mono); font-size: 13px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
@@ -49,7 +92,7 @@
     .constellation .trace { stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 480; stroke-dashoffset: 480; animation: trace 3.2s ease-out 0.3s forwards; opacity: 0.7; }
     @keyframes trace { to { stroke-dashoffset: 0; } }
     .constellation circle { fill: var(--text); opacity: 0; animation: star-in 0.5s ease forwards; }
-    .constellation circle.antares { fill: var(--antares); filter: drop-shadow(0 0 4px rgba(255,107,74,0.8)); }
+    .constellation circle.antares { fill: var(--antares); filter: drop-shadow(0 0 4px var(--antares-glow)); }
     @keyframes star-in { to { opacity: 0.9; } }
 
     .landing-hero h2 { font-family: var(--sans); font-size: 26px; font-weight: 300; letter-spacing: 0.01em; }
@@ -80,7 +123,7 @@
 
     .inline-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .btn-primary {
-      width: 100%; background: var(--accent); border: none; border-radius: 6px; color: #001018;
+      width: 100%; background: var(--accent); border: none; border-radius: 6px; color: var(--on-accent);
       font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
       padding: 14px; cursor: pointer; transition: transform 0.12s, box-shadow 0.2s, opacity 0.15s; margin-top: 2px;
     }
@@ -96,7 +139,7 @@
       80% { transform: translateX(5px); }
     }
     .shake { animation: shake 0.4s ease; }
-    input.input-error { border-color: var(--bear); box-shadow: 0 0 0 3px rgba(255,77,106,0.12); }
+    input.input-error { border-color: var(--bear); box-shadow: 0 0 0 3px var(--bear-line); }
     .field-error { font-family: var(--mono); font-size: 11px; color: var(--bear); margin-top: 6px; display: none; }
     .field-error.show { display: block; }
 
@@ -107,7 +150,7 @@
     .loading-constellation .trace { stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 120 360; animation: orbit 2.4s linear infinite; opacity: 0.8; }
     @keyframes orbit { to { stroke-dashoffset: -480; } }
     .loading-constellation circle { fill: var(--text); opacity: 0.85; }
-    .loading-constellation circle.antares { fill: var(--antares); filter: drop-shadow(0 0 4px rgba(255,107,74,0.8)); animation: pulse 1.6s ease-in-out infinite; }
+    .loading-constellation circle.antares { fill: var(--antares); filter: drop-shadow(0 0 4px var(--antares-glow)); animation: pulse 1.6s ease-in-out infinite; }
     .loading-ticker { font-family: var(--mono); font-size: 30px; font-weight: 600; color: var(--accent); letter-spacing: 0.1em; }
     .loading-msg { font-family: var(--mono); font-size: 12px; color: var(--muted); letter-spacing: 0.06em; min-height: 20px; transition: opacity 0.3s; }
     .loading-steps { display: flex; flex-direction: column; gap: 7px; min-width: 270px; }
@@ -164,7 +207,7 @@
     .finding-item { display: flex; gap: 12px; padding: 11px 14px; background: var(--surface); border: 1px solid var(--border-soft); border-radius: 6px; font-size: 13px; line-height: 1.6; transition: border-color 0.15s; }
     .finding-item:hover { border-color: var(--border); }
     .finding-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-top: 7px; flex-shrink: 0; }
-    .concern-item { display: flex; gap: 12px; padding: 11px 14px; background: rgba(255,77,106,0.05); border: 1px solid rgba(255,77,106,0.22); border-radius: 6px; font-size: 13px; line-height: 1.6; color: #ffb3bd; }
+    .concern-item { display: flex; gap: 12px; padding: 11px 14px; background: var(--bear-tint); border: 1px solid var(--bear-line); border-radius: 6px; font-size: 13px; line-height: 1.6; color: var(--concern-text); }
 
     .options-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 12px 0 22px 0; }
     .metric-card { padding: 0 14px; border-left: 2px solid var(--border); }
@@ -184,7 +227,7 @@
 
     .conflict-banner { border-left: 2px solid var(--warn); padding: 10px 0 10px 16px; font-size: 13px; color: var(--warn); display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; }
     .disclaimer { font-family: var(--mono); font-size: 10px; color: var(--muted); padding: 16px 12px 0; border-top: 1px solid var(--border); text-align: center; margin-top: 16px; line-height: 1.7; }
-    .error-banner { background: rgba(255,77,106,0.07); border: 1px solid rgba(255,77,106,0.3); border-radius: 8px; padding: 16px 18px; font-size: 13px; color: #ff8899; font-family: var(--mono); line-height: 1.7; }
+    .error-banner { background: var(--bear-tint-2); border: 1px solid var(--bear-line); border-radius: 8px; padding: 16px 18px; font-size: 13px; color: var(--error-text); font-family: var(--mono); line-height: 1.7; }
 
     @media (max-width: 640px) {
       header { padding: 14px 18px; }
@@ -209,6 +252,15 @@
   <div class="logo-dot"></div>
   <h1>Scorpius AI</h1>
   <span class="live-badge">Live Market Data</span>
+  <button class="theme-toggle" id="theme-toggle" type="button" onclick="toggleTheme()" aria-label="Switch to light mode" title="Switch to light mode">
+    <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+    </svg>
+    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </svg>
+  </button>
 </header>
 
 <div id="landing">
@@ -354,6 +406,24 @@
 
   let msgInterval = null;
   let stepInterval = null;
+
+  // ── Theme toggle ──
+  function syncThemeToggle() {
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    const label = isLight ? 'Switch to dark mode' : 'Switch to light mode';
+    const btn = document.getElementById('theme-toggle');
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+  }
+
+  function toggleTheme() {
+    const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('scorpius-theme', next); } catch (e) {}
+    syncThemeToggle();
+  }
+
+  syncThemeToggle();
 
   // Auto-uppercase + clear error state while typing
   ['r-ticker','o-ticker'].forEach(id => {
