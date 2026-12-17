@@ -84,11 +84,12 @@ REQUIRED OUTPUT SCHEMA:
     response = client.messages.create(
         model=MODEL,
         max_tokens=1024,
+        thinking={"type": "between_tools"},
         system=system_prompt,
         messages=[{"role": "user", "content": user_message}]
     )
 
-    raw_text = response.content[0].text.strip()
+    raw_text = "".join(b.text for b in response.content if b.type == "text").strip()
     raw_text = raw_text.replace("```json", "").replace("```", "").strip()
 
     # Step 5: validate output — strip any advisory language

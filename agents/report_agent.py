@@ -109,11 +109,12 @@ REQUIRED OUTPUT SCHEMA:
     response = client.messages.create(
         model=MODEL,
         max_tokens=2048,
+        thinking={"type": "between_tools"},
         system=system_prompt,
         messages=[{"role": "user", "content": user_message}]
     )
 
-    raw_text = response.content[0].text.strip()
+    raw_text = "".join(b.text for b in response.content if b.type == "text").strip()
     raw_text = raw_text.replace("```json", "").replace("```", "").strip()
     raw_text = validate_output(raw_text, context=f"report_agent_{ticker}")
     result = json.loads(raw_text)
