@@ -7,7 +7,7 @@ env_path = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=env_path)
 
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
-MODEL = "claude-sonnet-4-5"
+MODEL = "claude-sonnet-5-5"
 
 # App settings
 APP_NAME = "Financial Research Agent"
