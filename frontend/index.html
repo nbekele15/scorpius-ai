@@ -515,7 +515,9 @@
     const strike = document.getElementById('o-strike').value.trim();
     const days = document.getElementById('o-days').value.trim();
     // Only treat as alt if it EXACTLY matches the alt that was clicked
-    if (ticker === altTicker && strike === altStrike && days === altDays) return true;
+    const action = document.getElementById('o-action').value;
+    // Alternatives only exist for buy runs, so a sell run is never an alt
+    if (action === 'buy' && ticker === altTicker && strike === altStrike && days === altDays) return true;
     // Anything else — including the user's original input — is a fresh run
     lastWasAlt = false;
     return false;
@@ -557,7 +559,7 @@
       const res = await fetch(`${API}/options`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ticker, strike, days, direction: dir, is_alt: sendAsAlt})
+        body: JSON.stringify({ticker, strike, days, direction: dir, action: document.getElementById('o-action').value, is_alt: sendAsAlt})
       });
       const data = await res.json();
       if (!data.success) { showResults(`<div class="error-banner">⚠ ${data.error}</div>`); return; }
@@ -660,18 +662,32 @@
     }).join('');
     const conflict = a.key_conflict && a.key_conflict.toLowerCase() !== 'none'
       ? `<div class="conflict-banner"><span>⚠</span><span><strong>Key Conflict:</strong> ${a.key_conflict}</span></div>` : '';
-    const edgeColor = a.edge_rating === 'Strong' || a.edge_rating === 'Exceptional' ? 'bull' : a.edge_rating === 'Weak' ? 'bear' : 'neutral';
-    return `
-      <div class="result-header">
-        <span class="result-ticker">${data.ticker}</span>
-        <span class="result-type">$${c.strike} ${c.direction.toUpperCase()} · ${c.days_to_exp}d</span>
-        <span class="result-time">Current: $${c.current_price}</span>
-      </div>
-      <div class="options-metrics">
+    const isSell = c.action === 'sell';
+    const edgeColor = ['Strong', 'Exceptional', 'Deep Buffer', 'Comfortable Buffer'].includes(a.edge_rating) ? 'bull'
+                    : ['Weak', 'Inside Expected Move'].includes(a.edge_rating) ? 'bear' : 'neutral';
+    const fmt = (v, pre = '', post = '') => v == null ? '—' : `${pre}${v}${post}`;
+    const metrics = isSell ? `
+        <div class="metric-card"><div class="metric-label">Assignment Prob</div><div class="metric-value">${a.historical_probability}</div><div class="metric-sub">Risk: ${fmt(a.assignment_risk)}</div></div>
+        <div class="metric-card"><div class="metric-label">Buffer Ratio</div><div class="metric-value ${edgeColor}">${a.edge_ratio}</div><div class="metric-sub">${a.edge_rating}</div></div>
+        <div class="metric-card"><div class="metric-label">Credit / Contract</div><div class="metric-value">${fmt(a.credit_received, '$')}</div><div class="metric-sub">Breakeven ${fmt(a.breakeven_price, '$')}</div></div>
+        <div class="metric-card"><div class="metric-label">Keep Premium</div><div class="metric-value">${fmt(a.expire_worthless_probability, '', '%')}</div><div class="metric-sub">Strike ${c.required_move_pct}% vs ${c.expected_move_pct}% exp.</div></div>`
+      : `
         <div class="metric-card"><div class="metric-label">Signal Score</div><div class="metric-value ${sentimentColor(a.signal_score)}">${a.signal_score}</div></div>
         <div class="metric-card"><div class="metric-label">Hist. Probability</div><div class="metric-value">${a.historical_probability}</div></div>
         <div class="metric-card"><div class="metric-label">Edge Ratio</div><div class="metric-value ${edgeColor}">${a.edge_ratio}</div><div class="metric-sub">${a.edge_rating}</div></div>
-        <div class="metric-card"><div class="metric-label">Move Needed</div><div class="metric-value">${c.required_move_pct}%</div><div class="metric-sub">vs ${c.expected_move_pct}% expected</div></div>
+        <div class="metric-card"><div class="metric-label">Move Needed</div><div class="metric-value">${c.required_move_pct}%</div><div class="metric-sub">vs ${c.expected_move_pct}% expected</div></div>`;
+    const lossProfile = isSell && a.loss_profile
+      ? (a.loss_profile.startsWith('Undefined')
+          ? `<div class="conflict-banner"><span>⚠</span><span><strong>Loss Profile:</strong> ${a.loss_profile}</span></div>`
+          : `<div class="card"><div class="card-title">Loss Profile</div><p>${a.loss_profile}</p></div>`)
+      : '';
+    return `
+      <div class="result-header">
+        <span class="result-ticker">${data.ticker}</span>
+        <span class="result-type">${isSell ? 'Sell' : 'Buy'} $${c.strike} ${c.direction.toUpperCase()} · ${c.days_to_exp}d</span>
+        <span class="result-time">Current: $${c.current_price}</span>
+      </div>
+      <div class="options-metrics">${metrics}
       </div>
       <div class="card"><div class="card-title">Bottom Line</div><p>${a.bottom_line}</p></div>
       <div class="score-row">
@@ -682,9 +698,10 @@
       </div>
       <div class="card"><div class="card-title">Signal Breakdown</div><div class="signal-list">${signalRows}</div></div>
       ${conflict}
+      ${lossProfile}
       <div class="card"><div class="card-title">Time Decay Note</div><p>${a.time_decay_note}</p></div>
-      ${buildAlternatives(a.alternatives || [], data.ticker, data.contract.direction)}
-      ${buildOppositeContext(a.opposite_context || [], data.ticker, a.opposite_direction || '')}
+      ${isSell ? '' : buildAlternatives(a.alternatives || [], data.ticker, data.contract.direction)}
+      ${isSell ? '' : buildOppositeContext(a.opposite_context || [], data.ticker, a.opposite_direction || '')}
       <div class="disclaimer">${data.disclaimer}</div>`;
   }
 
@@ -693,6 +710,7 @@
     altTicker = ticker.toUpperCase();
     altStrike = String(strike);
     altDays = String(days);
+    document.getElementById('o-action').value = 'buy';
     document.getElementById('o-ticker').value = ticker;
     document.getElementById('o-strike').value = strike;
     document.getElementById('o-days').value = days;
@@ -702,7 +720,7 @@
       const res = await fetch(`${API}/options`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ticker, strike, days, direction, is_alt: true})
+        body: JSON.stringify({ticker, strike, days, direction, action: 'buy', is_alt: true})
       });
       const data = await res.json();
       if (!data.success) { showResults(`<div class="error-banner">⚠ ${data.error}</div>`); return; }

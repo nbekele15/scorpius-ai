@@ -159,8 +159,9 @@ def options():
                 "assignment_risk": result.get("assignment_risk"),
                 "expire_worthless_probability": result.get("expire_worthless_probability"),
                 "loss_profile": result.get("loss_profile"),
-                "alternatives": [] if is_alt else _get_alternatives(result, raw),
-                "opposite_context": [] if is_alt else result.get("opposite_context", []),
+                # Alternatives are ranked for buyers — don't return them on sell runs
+                "alternatives": [] if (is_alt or action == "sell") else _get_alternatives(result, raw),
+                "opposite_context": [] if (is_alt or action == "sell") else result.get("opposite_context", []),
                 "opposite_direction": result.get("opposite_direction", "")
             },
             "agent_scores": {
