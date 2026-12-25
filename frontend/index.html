@@ -171,11 +171,13 @@
     .back-btn:hover { border-color: var(--accent); color: var(--accent); }
 
     /* Export dropdown */
-    .export-wrap { display: none; position: relative; align-self: flex-start; margin-bottom: 12px; }
+    .results-toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+    .results-toolbar .back-btn { margin-bottom: 0; }
+    .export-wrap { display: none; position: relative; }
     .export-wrap.show { display: block; }
-    .export-wrap > .btn-primary { width: auto; padding: 10px 18px; margin-top: 0; }
+    .export-wrap > .btn-primary { width: auto; padding: 8px 16px; font-size: 11px; margin-top: 0; }
     .export-menu {
-      display: none; position: absolute; top: calc(100% + 6px); left: 0; width: 300px; z-index: 50;
+      display: none; position: absolute; top: calc(100% + 6px); right: 0; width: min(300px, calc(100vw - 36px)); z-index: 50;
       flex-direction: column; gap: 12px;
       background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
       padding: 14px; box-shadow: 0 12px 32px rgba(0,0,0,0.28);
@@ -249,8 +251,6 @@
     @media (max-width: 640px) {
       header { padding: 14px 18px; }
       #results-screen { padding: 24px 18px 48px; }
-      .export-wrap { align-self: stretch; }
-      .export-menu { left: 0; right: 0; width: auto; }
       .score-row, .options-metrics { grid-template-columns: 1fr 1fr; row-gap: 18px; }
       .score-card:nth-child(3), .metric-card:nth-child(3) { border-left: none; padding-left: 0; }
       .result-ticker { font-size: 26px; }
@@ -387,6 +387,7 @@
 </div>
 
 <div id="results-screen">
+  <div class="results-toolbar">
   <button class="back-btn" onclick="showLanding()">← New Analysis</button>
   <div class="export-wrap" id="export-wrap">
     <button class="btn-primary" id="x-toggle" onclick="toggleExportMenu()"
@@ -403,6 +404,7 @@
       <button class="btn-primary" id="x-btn" onclick="exportPdf()">Export</button>
       <div class="export-meta" id="x-meta"></div>
     </div>
+  </div>
   </div>
   <div id="results-content"></div>
 </div>
