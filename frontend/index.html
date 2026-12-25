@@ -170,19 +170,22 @@
     }
     .back-btn:hover { border-color: var(--accent); color: var(--accent); }
 
-    /* Export bar */
-    .export-bar {
-      display: none; align-items: flex-end; gap: 10px; flex-wrap: wrap;
+    /* Export dropdown */
+    .export-wrap { display: none; position: relative; align-self: flex-start; margin-bottom: 12px; }
+    .export-wrap.show { display: block; }
+    .export-wrap > .btn-primary { width: auto; padding: 10px 18px; margin-top: 0; }
+    .export-menu {
+      display: none; position: absolute; top: calc(100% + 6px); left: 0; width: 300px; z-index: 50;
+      flex-direction: column; gap: 12px;
       background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
-      padding: 12px 14px; margin-bottom: 12px;
+      padding: 14px; box-shadow: 0 12px 32px rgba(0,0,0,0.28);
     }
-    .export-bar.show { display: flex; }
-    .export-bar .export-field { flex: 1 1 180px; }
-    .export-bar input { padding: 8px 10px; font-size: 12px; }
-    .export-bar .btn-primary { width: auto; padding: 10px 18px; margin-top: 0; }
-    .export-bar .export-meta:empty { display: none; }
-    .export-bar .export-meta { flex-basis: 100%; font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.04em; }
-    .export-bar .export-meta.err { color: var(--error-text); }
+    .export-menu.open { display: flex; }
+    .export-menu input { padding: 8px 10px; font-size: 12px; }
+    .export-menu .btn-primary { margin-top: 0; padding: 11px; }
+    .export-meta:empty { display: none; }
+    .export-meta { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.04em; line-height: 1.5; }
+    .export-meta.err { color: var(--error-text); }
 
     /* Staggered reveal for result blocks */
     #results-content > * { animation: rise 0.45s ease both; }
@@ -246,6 +249,8 @@
     @media (max-width: 640px) {
       header { padding: 14px 18px; }
       #results-screen { padding: 24px 18px 48px; }
+      .export-wrap { align-self: stretch; }
+      .export-menu { left: 0; right: 0; width: auto; }
       .score-row, .options-metrics { grid-template-columns: 1fr 1fr; row-gap: 18px; }
       .score-card:nth-child(3), .metric-card:nth-child(3) { border-left: none; padding-left: 0; }
       .result-ticker { font-size: 26px; }
@@ -383,17 +388,21 @@
 
 <div id="results-screen">
   <button class="back-btn" onclick="showLanding()">← New Analysis</button>
-  <div class="export-bar" id="export-bar">
-    <div class="export-field">
-      <label for="x-client">Client name / ID (optional)</label>
-      <input id="x-client" maxlength="120" autocomplete="off">
+  <div class="export-wrap" id="export-wrap">
+    <button class="btn-primary" id="x-toggle" onclick="toggleExportMenu()"
+            aria-haspopup="true" aria-expanded="false" aria-controls="x-menu">Export PDF ▾</button>
+    <div class="export-menu" id="x-menu">
+      <div>
+        <label for="x-advisor">Advisor (optional)</label>
+        <input id="x-advisor" maxlength="120" autocomplete="off">
+      </div>
+      <div>
+        <label for="x-client">Client name / ID (optional)</label>
+        <input id="x-client" maxlength="120" autocomplete="off">
+      </div>
+      <button class="btn-primary" id="x-btn" onclick="exportPdf()">Export</button>
+      <div class="export-meta" id="x-meta"></div>
     </div>
-    <div class="export-field">
-      <label for="x-advisor">Advisor (optional)</label>
-      <input id="x-advisor" maxlength="120" autocomplete="off">
-    </div>
-    <button class="btn-primary" id="x-btn" onclick="exportPdf()">Export PDF</button>
-    <div class="export-meta" id="x-meta"></div>
   </div>
   <div id="results-content"></div>
 </div>
@@ -519,12 +528,22 @@
     document.getElementById('results-screen').style.display = 'flex';
     document.getElementById('results-content').innerHTML = html;
     currentRecord = record || null;
-    const bar = document.getElementById('export-bar');
-    bar.classList.toggle('show', !!currentRecord);
+    document.getElementById('export-wrap').classList.toggle('show', !!currentRecord);
+    setExportMenu(false);
     const meta = document.getElementById('x-meta');
     meta.classList.remove('err');
     meta.textContent = '';
     window.scrollTo(0, 0);
+  }
+
+  function setExportMenu(open) {
+    document.getElementById('x-menu').classList.toggle('open', open);
+    document.getElementById('x-toggle').setAttribute('aria-expanded', String(open));
+    if (open) document.getElementById('x-advisor').focus();
+  }
+
+  function toggleExportMenu() {
+    setExportMenu(!document.getElementById('x-menu').classList.contains('open'));
   }
 
   async function exportPdf() {
@@ -559,6 +578,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      setExportMenu(false);
     } catch (e) {
       meta.classList.add('err');
       meta.textContent = `⚠ ${e.message}`;
@@ -804,6 +824,17 @@
   }
 
   document.getElementById('r-ticker').addEventListener('keydown', e => { if(e.key==='Enter') runResearch(); });
+  ['x-advisor', 'x-client'].forEach(id =>
+    document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') exportPdf(); }));
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#export-wrap')) setExportMenu(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.getElementById('x-menu').classList.contains('open')) {
+      setExportMenu(false);
+      document.getElementById('x-toggle').focus();
+    }
+  });
   document.getElementById('o-ticker').addEventListener('keydown', e => { if(e.key==='Enter') runOptions(); });
   document.getElementById('o-strike').addEventListener('keydown', e => { if(e.key==='Enter') runOptions(); });
   document.getElementById('o-days').addEventListener('keydown', e => { if(e.key==='Enter') runOptions(); });
