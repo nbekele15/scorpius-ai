@@ -2,13 +2,41 @@ import json
 from datetime import datetime
 import anthropic
 
-from config import ANTHROPIC_API_KEY, MODEL
+from config import ANTHROPIC_API_KEY
 from utils.logger import get_logger
 from utils.audit_log import log_analysis
-from utils.output_validator import validate_output, build_payload
+from utils.output_validator import build_payload
+from utils.claude_json import call_claude_json
 
 logger = get_logger(__name__)
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "executive_summary": {"type": "string"},
+        "key_findings": {"type": "array", "items": {"type": "string"}},
+        "areas_of_concern": {"type": "array", "items": {"type": "string"}},
+        "macro_context": {"type": "string"},
+        "disclaimer": {"type": "string"},
+    },
+    "required": ["executive_summary", "key_findings", "areas_of_concern", "macro_context", "disclaimer"],
+    "additionalProperties": False,
+}
+
+
+def _fallback(p: dict) -> dict:
+    """Plain report stitched from each agent's own summary when Claude's output is unusable."""
+    s = p["signal_alignment"]
+    return {
+        "executive_summary": (f"{p['ticker']} signals: sentiment {s['sentiment']}, technicals {s['technical']}, "
+                              f"macro {s['macro']}, risk {s['risk']}. {p['market']['summary']}"),
+        "key_findings": [x for x in (p["sentiment"]["summary"], p["technical"]["summary"],
+                                     p["risk"]["summary"]) if x],
+        "areas_of_concern": p["areas_of_concern"],
+        "macro_context": p["macro"]["summary"] or "",
+        "disclaimer": "",  # overwritten below with the fixed disclaimer
+    }
 
 
 def run_report_agent(analysis_results: dict) -> dict:
@@ -106,18 +134,8 @@ DATA:
 REQUIRED OUTPUT SCHEMA:
 {output_schema}"""
 
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=2048,
-        thinking={"type": "between_tools"},
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_message}]
-    )
-
-    raw_text = "".join(b.text for b in response.content if b.type == "text").strip()
-    raw_text = raw_text.replace("```json", "").replace("```", "").strip()
-    raw_text = validate_output(raw_text, context=f"report_agent_{ticker}")
-    result = json.loads(raw_text)
+    result = call_claude_json(client, system_prompt, user_message, SCHEMA, f"report_agent_{ticker}") \
+        or _fallback(payload)
 
     # Override areas of concern with Python calculated list
     result["areas_of_concern"] = payload["areas_of_concern"]

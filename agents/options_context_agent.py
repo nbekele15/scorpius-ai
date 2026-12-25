@@ -2,15 +2,38 @@ import json
 from datetime import datetime
 import anthropic
 
-from config import ANTHROPIC_API_KEY, MODEL
+from config import ANTHROPIC_API_KEY
 from tools.options_tools import get_options_context, get_alternative_scenarios, get_opposite_direction_context, get_sell_side_context
 from utils.logger import get_logger
 from utils.input_validator import validate_ticker
 from utils.audit_log import log_analysis
-from utils.output_validator import validate_output, build_payload
+from utils.output_validator import build_payload
+from utils.claude_json import call_claude_json
 
 logger = get_logger(__name__)
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+
+_SIGNAL = {
+    "type": "object",
+    "properties": {"aligned": {"type": "boolean"}, "note": {"type": "string"}},
+    "required": ["aligned", "note"],
+    "additionalProperties": False,
+}
+_SIGNAL_KEYS = ["sentiment", "technical", "macro", "risk", "rsi"]
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "bottom_line": {"type": "string"},
+        "signal_breakdown": {
+            "type": "object",
+            "properties": {k: _SIGNAL for k in _SIGNAL_KEYS},
+            "required": _SIGNAL_KEYS,
+            "additionalProperties": False,
+        },
+    },
+    "required": ["bottom_line", "signal_breakdown"],
+    "additionalProperties": False,
+}
 
 
 def run_options_agent(ticker: str, strike: float, days_to_exp: int, direction: str, other_agents: dict = None, action: str = "buy") -> dict:
@@ -256,22 +279,8 @@ DATA:
 REQUIRED OUTPUT SCHEMA:
 {output_schema}"""
 
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=1024,
-        thinking={"type": "between_tools"},
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_message}]
-    )
-
-    raw_text = "".join(b.text for b in response.content if b.type == "text").strip()
-    raw_text = raw_text.replace("```json", "").replace("```", "").strip()
-    raw_text = validate_output(raw_text, context=f"options_agent_{ticker}")
-
-    try:
-        result = json.loads(raw_text)
-    except Exception as e:
-        logger.error(f"Options agent JSON parse failed for {ticker}: {e}")
+    result = call_claude_json(client, system_prompt, user_message, SCHEMA, f"options_agent_{ticker}")
+    if result is None:
         result = {
             "bottom_line": f"{signal_score}. Strike sits {required}% away versus a {expected}% expected move over {days_to_exp} days.",
             "signal_breakdown": payload["signals"]

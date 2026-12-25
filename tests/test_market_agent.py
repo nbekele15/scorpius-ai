@@ -97,6 +97,7 @@ def test_run_market_agent_returns_analysis(mock_ticker, mock_client):
     mock_response = MagicMock()
     mock_response.content = [MagicMock()]
     mock_response.content[0].type = "text"
+    mock_response.stop_reason = "end_turn"
     mock_response.content[0].text = '''
     {
         "summary": "AAPL is trading at $275.15 near the upper range.",

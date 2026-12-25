@@ -2,14 +2,42 @@ import json
 from datetime import datetime
 import anthropic
 
-from config import ANTHROPIC_API_KEY, MODEL
+from config import ANTHROPIC_API_KEY
 from tools.macro_tools import get_macro_data
 from utils.logger import get_logger
 from utils.audit_log import log_analysis
-from utils.output_validator import validate_output, build_payload
+from utils.output_validator import build_payload
+from utils.claude_json import call_claude_json
 
 logger = get_logger(__name__)
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "macro_environment": {"type": "string", "enum": ["Risk-On", "Neutral", "Risk-Off"]},
+        "summary": {"type": "string"},
+        "key_observations": {"type": "array", "items": {"type": "string"}},
+        "yield_curve_status": {"type": "string", "enum": ["Normal", "Flat", "Inverted"]},
+    },
+    "required": ["macro_environment", "summary", "key_observations", "yield_curve_status"],
+    "additionalProperties": False,
+}
+
+
+def _fallback(p: dict) -> dict:
+    """Plain result built from Python-computed values when Claude's output is unusable."""
+    return {
+        "macro_environment": p["macro_environment"],
+        "summary": (f"The macro environment is {p['macro_environment']}, with VIX at {p['vix']} "
+                    f"({p['vix_label']}) and a {p['yield_curve_status'].lower()} yield curve."),
+        "key_observations": [
+            f"10Y yield {p['yield_10y']}%, 2Y yield {p['yield_2y']}% (spread {p['yield_curve']})",
+            f"VIX {p['vix']}: {p['vix_level']}",
+            f"S&P 500 5-day change: {p['sp500_5d_change']}%",
+        ],
+        "yield_curve_status": p["yield_curve_status"],
+    }
 
 
 def run_macro_agent() -> dict:
@@ -106,18 +134,8 @@ DATA:
 REQUIRED OUTPUT SCHEMA:
 {output_schema}"""
 
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=1024,
-        thinking={"type": "between_tools"},
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_message}]
-    )
-
-    raw_text = "".join(b.text for b in response.content if b.type == "text").strip()
-    raw_text = raw_text.replace("```json", "").replace("```", "").strip()
-    raw_text = validate_output(raw_text, context="macro_agent")
-    result = json.loads(raw_text)
+    result = call_claude_json(client, system_prompt, user_message, SCHEMA, "macro_agent") \
+        or _fallback(payload)
 
     # Override with Python calculated values
     result["macro_environment"] = macro_environment

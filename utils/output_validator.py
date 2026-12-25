@@ -44,6 +44,22 @@ def validate_output(text: str, context: str = "") -> str:
     return text.strip()
 
 
+def sanitize_strings(obj, context: str = ""):
+    """
+    Runs validate_output on every string inside parsed JSON (dicts, lists, nested).
+    Use this after json.loads, never on raw JSON text: removing a "sentence"
+    from raw JSON can delete quotes or braces and break the document.
+    """
+    if isinstance(obj, str):
+        return validate_output(obj, context=context)
+    if isinstance(obj, list):
+        cleaned = [sanitize_strings(v, context) for v in obj]
+        return [v for v in cleaned if v != ""]  # drop items that were entirely banned text
+    if isinstance(obj, dict):
+        return {k: sanitize_strings(v, context) for k, v in obj.items()}
+    return obj
+
+
 def build_payload(data: dict) -> str:
     """
     Converts a structured Python dict into a clean

@@ -2,15 +2,28 @@ import json
 from datetime import datetime
 import anthropic
 
-from config import ANTHROPIC_API_KEY, MODEL
+from config import ANTHROPIC_API_KEY
 from tools.sentiment_tools import get_news_headlines
 from utils.logger import get_logger
 from utils.input_validator import validate_ticker
 from utils.audit_log import log_analysis
-from utils.output_validator import validate_output, build_payload
+from utils.output_validator import build_payload
+from utils.claude_json import call_claude_json
 
 logger = get_logger(__name__)
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "sentiment_score": {"type": "string", "enum": ["Bullish", "Neutral", "Bearish"]},
+        "summary": {"type": "string"},
+        "key_drivers": {"type": "array", "items": {"type": "string"}},
+        "risk_flags": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["sentiment_score", "summary", "key_drivers", "risk_flags"],
+    "additionalProperties": False,
+}
 
 
 def run_sentiment_agent(ticker: str) -> dict:
@@ -77,22 +90,8 @@ DATA:
 REQUIRED OUTPUT SCHEMA:
 {output_schema}"""
 
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=1024,
-        thinking={"type": "between_tools"},
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_message}]
-    )
-
-    raw_text = "".join(b.text for b in response.content if b.type == "text").strip()
-    raw_text = raw_text.replace("```json", "").replace("```", "").strip()
-    raw_text = validate_output(raw_text, context=f"sentiment_agent_{ticker}")
-
-    try:
-        result = json.loads(raw_text)
-    except Exception as e:
-        logger.error(f"Sentiment agent JSON parse failed for {ticker}: {e}")
+    result = call_claude_json(client, system_prompt, user_message, SCHEMA, f"sentiment_agent_{ticker}")
+    if result is None:
         result = {
             "sentiment_score": python_sentiment,
             "summary": f"{ticker} sentiment is {python_sentiment} based on {headline_count} headlines.",

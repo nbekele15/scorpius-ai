@@ -2,15 +2,44 @@ import json
 from datetime import datetime
 import anthropic
 
-from config import ANTHROPIC_API_KEY, MODEL
+from config import ANTHROPIC_API_KEY
 from tools.technical_tools import get_technical_indicators
 from utils.logger import get_logger
 from utils.input_validator import validate_ticker
 from utils.audit_log import log_analysis
-from utils.output_validator import validate_output, build_payload
+from utils.output_validator import build_payload
+from utils.claude_json import call_claude_json
 
 logger = get_logger(__name__)
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "technical_rating": {"type": "string", "enum": ["Bullish", "Neutral", "Bearish"]},
+        "summary": {"type": "string"},
+        "key_observations": {"type": "array", "items": {"type": "string"}},
+        "rsi_interpretation": {"type": "string"},
+    },
+    "required": ["technical_rating", "summary", "key_observations", "rsi_interpretation"],
+    "additionalProperties": False,
+}
+
+
+def _fallback(p: dict) -> dict:
+    """Plain result built from Python-computed values when Claude's output is unusable."""
+    return {
+        "technical_rating": p["technical_rating"],
+        "summary": (f"{p['ticker']} technicals rate {p['technical_rating']} with "
+                    f"{p['bullish_signal_count']}/{p['total_signals']} bullish signals. "
+                    f"RSI is {p['rsi']} ({p['rsi_interpretation']}) and the trend is {p['trend']}."),
+        "key_observations": [
+            f"MACD crossover: {p['macd_crossover']}",
+            f"Price is {'above' if p['above_sma20'] else 'below'} the 20-day SMA ({p['sma20']})",
+            f"Price is {'above' if p['above_sma50'] else 'below'} the 50-day SMA ({p['sma50']})",
+        ],
+        "rsi_interpretation": p["rsi_interpretation"],
+    }
 
 
 def run_technical_agent(ticker: str) -> dict:
@@ -103,18 +132,8 @@ DATA:
 REQUIRED OUTPUT SCHEMA:
 {output_schema}"""
 
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=1024,
-        thinking={"type": "between_tools"},
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_message}]
-    )
-
-    raw_text = "".join(b.text for b in response.content if b.type == "text").strip()
-    raw_text = raw_text.replace("```json", "").replace("```", "").strip()
-    raw_text = validate_output(raw_text, context=f"technical_agent_{ticker}")
-    result = json.loads(raw_text)
+    result = call_claude_json(client, system_prompt, user_message, SCHEMA, f"technical_agent_{ticker}") \
+        or _fallback(payload)
 
     # Override with Python calculated values
     result["technical_rating"] = technical_rating

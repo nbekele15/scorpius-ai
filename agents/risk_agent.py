@@ -2,15 +2,44 @@ import json
 from datetime import datetime
 import anthropic
 
-from config import ANTHROPIC_API_KEY, MODEL
+from config import ANTHROPIC_API_KEY
 from tools.risk_tools import get_risk_metrics
 from utils.logger import get_logger
 from utils.input_validator import validate_ticker
 from utils.audit_log import log_analysis
-from utils.output_validator import validate_output, build_payload
+from utils.output_validator import build_payload
+from utils.claude_json import call_claude_json
 
 logger = get_logger(__name__)
 client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "risk_rating": {"type": "string", "enum": ["Low", "Medium", "High"]},
+        "summary": {"type": "string"},
+        "key_observations": {"type": "array", "items": {"type": "string"}},
+        "risk_flags": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["risk_rating", "summary", "key_observations", "risk_flags"],
+    "additionalProperties": False,
+}
+
+
+def _fallback(p: dict) -> dict:
+    """Plain result built from Python-computed values when Claude's output is unusable."""
+    return {
+        "risk_rating": p["risk_rating"],
+        "summary": (f"{p['ticker']} carries a {p['risk_rating']} risk rating, with {p['volatility_label']} "
+                    f"annual volatility of {p['volatility_annual']}% and a beta of {p['beta']} "
+                    f"({p['beta_label']})."),
+        "key_observations": [
+            f"Maximum drawdown {p['max_drawdown']}%, currently {p['current_drawdown']}% from peak",
+            f"Sharpe ratio {p['sharpe_ratio']}",
+            f"Volatility trend: {p['volatility_trend']}",
+        ],
+        "risk_flags": p["risk_flags"],
+    }
 
 
 def run_risk_agent(ticker: str) -> dict:
@@ -134,18 +163,8 @@ DATA:
 REQUIRED OUTPUT SCHEMA:
 {output_schema}"""
 
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=1024,
-        thinking={"type": "between_tools"},
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_message}]
-    )
-
-    raw_text = "".join(b.text for b in response.content if b.type == "text").strip()
-    raw_text = raw_text.replace("```json", "").replace("```", "").strip()
-    raw_text = validate_output(raw_text, context=f"risk_agent_{ticker}")
-    result = json.loads(raw_text)
+    result = call_claude_json(client, system_prompt, user_message, SCHEMA, f"risk_agent_{ticker}") \
+        or _fallback(payload)
 
     # Override with Python calculated values
     result["risk_rating"] = risk_rating
