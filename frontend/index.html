@@ -170,6 +170,19 @@
     }
     .back-btn:hover { border-color: var(--accent); color: var(--accent); }
 
+    /* Export bar */
+    .export-bar {
+      display: none; align-items: flex-end; gap: 10px; flex-wrap: wrap;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px 14px; margin-bottom: 12px;
+    }
+    .export-bar.show { display: flex; }
+    .export-bar .export-field { flex: 1 1 180px; }
+    .export-bar input { padding: 8px 10px; font-size: 12px; }
+    .export-bar .btn-primary { width: auto; padding: 10px 18px; margin-top: 0; }
+    .export-bar .export-meta { flex-basis: 100%; font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.04em; }
+    .export-bar .export-meta.err { color: var(--error-text); }
+
     /* Staggered reveal for result blocks */
     #results-content > * { animation: rise 0.45s ease both; }
     #results-content > *:nth-child(1) { animation-delay: 0.02s; }
@@ -369,6 +382,18 @@
 
 <div id="results-screen">
   <button class="back-btn" onclick="showLanding()">← New Analysis</button>
+  <div class="export-bar" id="export-bar">
+    <div class="export-field">
+      <label for="x-client">Client name / ID (optional)</label>
+      <input id="x-client" maxlength="120" autocomplete="off">
+    </div>
+    <div class="export-field">
+      <label for="x-advisor">Advisor (optional)</label>
+      <input id="x-advisor" maxlength="120" autocomplete="off">
+    </div>
+    <button class="btn-primary" id="x-btn" onclick="exportPdf()">Export PDF</button>
+    <div class="export-meta" id="x-meta"></div>
+  </div>
   <div id="results-content"></div>
 </div>
 
@@ -376,6 +401,7 @@
   const API = '';
   const TICKER_RE = /^[A-Z]{1,6}$/;
   let lastWasAlt = false;
+  let currentRecord = null;
   let altTicker = '';
   let altStrike = '';
   let altDays = '';
@@ -485,13 +511,61 @@
     }, 3000);
   }
 
-  function showResults(html) {
+  function showResults(html, record) {
     clearInterval(msgInterval);
     clearInterval(stepInterval);
     document.getElementById('loading-screen').style.display = 'none';
     document.getElementById('results-screen').style.display = 'flex';
     document.getElementById('results-content').innerHTML = html;
+    currentRecord = record || null;
+    const bar = document.getElementById('export-bar');
+    bar.classList.toggle('show', !!currentRecord);
+    const meta = document.getElementById('x-meta');
+    meta.classList.remove('err');
+    meta.textContent = currentRecord
+      ? `Record ${currentRecord.kind} #${currentRecord.id} · sha256 ${currentRecord.hash.slice(0, 16)}…`
+      : '';
     window.scrollTo(0, 0);
+  }
+
+  async function exportPdf() {
+    if (!currentRecord) return;
+    const btn = document.getElementById('x-btn');
+    const meta = document.getElementById('x-meta');
+    const rec = currentRecord;
+    btn.disabled = true;
+    meta.classList.remove('err');
+    try {
+      const res = await fetch(`${API}/export/${rec.kind}/${rec.id}`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          client_ref: document.getElementById('x-client').value.trim(),
+          advisor: document.getElementById('x-advisor').value.trim()
+        })
+      });
+      if (!res.ok) {
+        let msg = 'PDF export failed';
+        try { msg = (await res.json()).error || msg; } catch (_) {}
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const m = cd.match(/filename="([^"]+)"/);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = m ? m[1] : `Scorpius_${rec.kind}_${rec.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      meta.textContent = `Exported record ${rec.kind} #${rec.id} · sha256 ${rec.hash.slice(0, 16)}…`;
+    } catch (e) {
+      meta.classList.add('err');
+      meta.textContent = `⚠ ${e.message}`;
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   function switchTab(tab, btn) {
@@ -536,7 +610,7 @@
       });
       const data = await res.json();
       if (!data.success) { showResults(`<div class="error-banner">⚠ ${data.error}</div>`); return; }
-      showResults(buildResearchHTML(data));
+      showResults(buildResearchHTML(data), data.record);
     } catch(e) {
       showResults(`<div class="error-banner">⚠ Could not connect to API. Make sure api.py is running.</div>`);
     } finally {
@@ -563,7 +637,7 @@
       });
       const data = await res.json();
       if (!data.success) { showResults(`<div class="error-banner">⚠ ${data.error}</div>`); return; }
-      showResults(buildOptionsHTML(data));
+      showResults(buildOptionsHTML(data), data.record);
     } catch(e) {
       showResults(`<div class="error-banner">⚠ Could not connect to API. Make sure api.py is running.</div>`);
     } finally {
@@ -724,7 +798,7 @@
       });
       const data = await res.json();
       if (!data.success) { showResults(`<div class="error-banner">⚠ ${data.error}</div>`); return; }
-      showResults(buildOptionsHTML(data));
+      showResults(buildOptionsHTML(data), data.record);
     } catch(e) {
       showResults(`<div class="error-banner">⚠ Could not connect to API. Make sure api.py is running.</div>`);
     }

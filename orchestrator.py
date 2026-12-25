@@ -49,7 +49,7 @@ def run_full_analysis(ticker: str) -> dict:
         "risk": risk_result
     }
 
-    save_analysis(ticker, results)
+    results["analysis_id"] = save_analysis(ticker, results)
 
     return results
 

@@ -1,10 +1,14 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-from database.db import initialize_db, save_options_brief
+from database.db import (initialize_db, save_options_brief, save_analysis_snapshot,
+                         get_record, canonical_hash, log_export)
 from utils.input_validator import validate_ticker
 from utils.logger import get_logger
 
 import os
+import re
+import hashlib
+from datetime import datetime
 from functools import wraps
 from flask import Response, send_from_directory
 
@@ -73,9 +77,10 @@ def analyze():
         results = run_full_analysis(ticker)
         report = run_report_agent(results)
 
-        return jsonify({
+        response = {
             "success": True,
             "ticker": ticker,
+            "generated_at": results["timestamp"],
             "elapsed_seconds": results["elapsed_seconds"],
             "report": {
                 "executive_summary": report["executive_summary"],
@@ -90,7 +95,12 @@ def analyze():
                 "macro": results["macro"]["macro_environment"],
                 "risk": results["risk"]["risk_rating"]
             }
-        })
+        }
+
+        # Persist exactly what the user is shown, so it can be exported later
+        content_hash = save_analysis_snapshot(results["analysis_id"], response)
+        response["record"] = {"kind": "analysis", "id": results["analysis_id"], "hash": content_hash}
+        return jsonify(response)
 
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
@@ -131,11 +141,11 @@ def options():
         result = run_options_agent(ticker, strike, days, direction, other_agents=results, action=action)
 
         raw = result["raw_data"]
-        save_options_brief(ticker, result, raw)
 
-        return jsonify({
+        response = {
             "success": True,
             "ticker": ticker,
+            "generated_at": results["timestamp"],
             "contract": {
                 "strike": raw["strike"],
                 "direction": raw["direction"],
@@ -171,7 +181,14 @@ def options():
                 "risk": results["risk"]["risk_rating"]
             },
             "disclaimer": result["disclaimer"]
-        })
+        }
+
+        # Persist exactly what the user is shown, so it can be exported later
+        record_id, content_hash = save_options_brief(
+            ticker, result, raw, response=response, action=action,
+            analysis_id=results.get("analysis_id"))
+        response["record"] = {"kind": "options", "id": record_id, "hash": content_hash}
+        return jsonify(response)
 
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
@@ -194,22 +211,24 @@ def history():
             "success": True,
             "analyses": [
                 {
-                    "ticker": r[0],
-                    "timestamp": r[1],
-                    "sentiment": r[2],
-                    "technical": r[3],
-                    "risk": r[4]
+                    "id": r[0],
+                    "ticker": r[1],
+                    "timestamp": r[2],
+                    "sentiment": r[3],
+                    "technical": r[4],
+                    "risk": r[5]
                 } for r in analyses
             ],
             "options_briefs": [
                 {
-                    "ticker": r[0],
-                    "timestamp": r[1],
-                    "strike": r[2],
-                    "direction": r[3],
-                    "historical_probability": r[4],
-                    "edge_rating": r[5],
-                    "signal_score": r[6]
+                    "id": r[0],
+                    "ticker": r[1],
+                    "timestamp": r[2],
+                    "strike": r[3],
+                    "direction": r[4],
+                    "historical_probability": r[5],
+                    "edge_rating": r[6],
+                    "signal_score": r[7]
                 } for r in options
             ]
         })
@@ -217,6 +236,55 @@ def history():
     except Exception as e:
         logger.error(f"History API error: {e}")
         return jsonify({"success": False, "error": "Failed to fetch history"}), 500
+
+
+def _clean_field(value, limit=120):
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:limit]
+
+
+@app.route("/export/<kind>/<int:record_id>", methods=["POST"])
+@requires_auth
+def export_pdf(kind, record_id):
+    """
+    Renders a stored record as a PDF for the client file.
+    The PDF is built only from the database snapshot, never from client-supplied content.
+    """
+    if kind not in ("analysis", "options"):
+        return jsonify({"success": False, "error": "Unknown record type"}), 404
+
+    try:
+        body = request.get_json(silent=True) or {}
+        client_ref = _clean_field(body.get("client_ref"))
+        advisor = _clean_field(body.get("advisor"))
+
+        record = get_record(kind, record_id)
+        if not record or not record["response"]:
+            return jsonify({"success": False, "error": "Record not found or not exportable"}), 404
+
+        if canonical_hash(record["response"]) != record["stored_hash"]:
+            logger.error(f"Integrity check failed: {kind} #{record_id} does not match its stored hash")
+            return jsonify({"success": False, "error": "Stored record failed integrity check"}), 409
+
+        from utils.pdf_export import render_pdf
+
+        exported_by = request.authorization.username if request.authorization else "local"
+        exported_at = datetime.now()
+        pdf = render_pdf(kind, record, client_ref=client_ref, advisor=advisor,
+                         exported_by=exported_by, exported_at=exported_at)
+        log_export(kind, record_id, exported_by, client_ref, advisor,
+                   hashlib.sha256(pdf).hexdigest())
+
+        ticker = re.sub(r"[^A-Z0-9.\-]", "", (record["ticker"] or "").upper())
+        stamp = (record["timestamp"] or "")[:16].replace("-", "").replace("T", "-").replace(":", "")
+        filename = f"Scorpius_{ticker}_{kind}_{stamp}_{record_id}.pdf"
+        return Response(pdf, mimetype="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+    except Exception as e:
+        logger.error(f"Export error for {kind} #{record_id}: {e}")
+        return jsonify({"success": False, "error": "PDF export failed"}), 500
 
 
 if __name__ == "__main__":
